@@ -101,10 +101,43 @@ function watchLossless(el: HTMLAudioElement) {
   el.addEventListener("canplaythrough", clearStall);
 }
 
+// ==================== SESIÓN DE AUDIO (iPhone): no cortar Spotify por un "tap" ====================
+// "ambient": los sonidos de la interfaz suenan sin cortar la música de otras apps.
+// "playback": cuando de verdad das play a un tema (toma el audio y sigue con el celu bloqueado).
+function setAudioSessionType(type: "ambient" | "playback") {
+  try {
+    const a = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (a && a.type !== type) a.type = type;
+  } catch {}
+}
+if (typeof navigator !== "undefined") setAudioSessionType("ambient");
+
+// ==================== SIGUIENTE TEMA "CARGADO" (segundo plano) ====================
+// Con el celu bloqueado, el sistema congela la página apenas se corta el audio: si al terminar un tema
+// hubiera que ir a buscar el siguiente, recién arrancaría al volver a abrir la app. Por eso la app deja
+// cargado el link del siguiente y acá se cambia EN EL MISMO evento "ended", sin esperar a nadie.
+let nextUpUrl: string | null = null;
+let advancedNatively = false;
+export function setNextUp(url: string | null) {
+  nextUpUrl = url && /^(https?:|blob:)/.test(url) ? url : null;
+}
+
 function handleAudioElEnded() {
   if (reusableAudioEl && reusableAudioEl.src === SILENT_WAV) return; // terminó el silencio de desbloqueo
   if (endedConsumed) return;
   endedConsumed = true;
+  const el = reusableAudioEl;
+  if (el && nextUpUrl && el.src !== nextUpUrl) {
+    // cambio instantáneo al siguiente (la app después solo actualiza la pantalla)
+    el.src = nextUpUrl;
+    nextUpUrl = null;
+    advancedNatively = true;
+    virtualCurrentSec = 0;
+    lastProgressTick = performance.now();
+    el.play().catch(() => {});
+    endedCallback?.();
+    return;
+  }
   virtualPlaying = false;
   if (beatTimer !== null) {
     clearInterval(beatTimer);
@@ -373,6 +406,7 @@ export const sfx = {
    */
   primeAudio() {
     if (typeof window === "undefined") return;
+    setAudioSessionType("playback");
     try {
       ac()?.resume?.();
     } catch {}
@@ -444,6 +478,7 @@ export const sfx = {
     return this.getPlaybackState();
   },
   pauseGroove() {
+    setAudioSessionType("ambient"); // pausado: Spotify (u otra app) puede volver a sonar
     if (currentAudioEl && !Number.isNaN(currentAudioEl.currentTime)) {
       virtualCurrentSec = currentAudioEl.currentTime;
       currentAudioEl.pause();
@@ -469,6 +504,7 @@ export const sfx = {
   ) {
     virtualDurationSec = Math.max(15, durationSec || 174);
     endedConsumed = false;
+    setAudioSessionType("playback");
     if (resetTime) {
       virtualCurrentSec = 0;
     }
@@ -499,7 +535,10 @@ export const sfx = {
         currentAudioEl.muted = muted;
         currentAudioEl.volume = volume;
         applyAudioPlaybackRateAndPitch();
-        if (resetTime || currentAudioEl.ended) {
+        if (advancedNatively) {
+          // ya arrancó solo en el "ended": no volver a 0 (evita un saltito al principio del tema)
+          advancedNatively = false;
+        } else if (resetTime || currentAudioEl.ended) {
           currentAudioEl.currentTime = 0;
         } else if (virtualCurrentSec > 0 && !Number.isNaN(virtualCurrentSec) && currentAudioEl.paused) {
           currentAudioEl.currentTime = virtualCurrentSec;
@@ -621,6 +660,7 @@ export const sfx = {
     beatTimer = window.setInterval(tickStep, stepMs);
   },
   stopGroove(reset = true) {
+    setAudioSessionType("ambient");
     if (currentAudioEl && !Number.isNaN(currentAudioEl.currentTime)) {
       virtualCurrentSec = currentAudioEl.currentTime;
     }

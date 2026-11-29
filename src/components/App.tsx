@@ -25,7 +25,7 @@ import {
   type ProjectVideoClip,
   type Track,
 } from "@/lib/mock";
-import { sfx, setLosslessFallback, isLosslessBlocked } from "@/lib/sfx";
+import { sfx, setLosslessFallback, isLosslessBlocked, setNextUp } from "@/lib/sfx";
 import { useRemotePlayer, type RemoteCommand, type TvMedia } from "@/lib/remotePlayer";
 import FriendsActivity, { readShareActivity, SHARE_KEY } from "@/components/FriendsActivity";
 import DirectMessages, { DmPolicyField } from "@/components/DirectMessages";
@@ -2444,7 +2444,59 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
     });
   }, [currentTrack.id, isPlaying]);
 
+  // ==================== QUÉ SUENA DESPUÉS (calculado de antemano) ====================
+  // Mismo orden que al terminar un tema: repetir uno → cola manual → fila de contexto → proyecto → repetir todo.
+  type NextPlan = { kind: "repeat" | "queue" | "context" | "project" | "stop"; entry?: QueueEntry };
+  const planNext = (): NextPlan => {
+    if (currentTrack.id === "standby-track") return { kind: "stop" };
+    if (repeatMode === "one") return { kind: "repeat", entry: { track: currentTrack, project: currentProject } };
+    if (userQueue.length > 0) return { kind: "queue", entry: userQueue[0] };
+    const ctxNext = contextStep(1, repeatMode === "all");
+    if (ctxNext === "end") return { kind: "stop" };
+    if (ctxNext) return { kind: "context", entry: ctxNext };
+    const list = currentProject.tracks;
+    const idx = list.findIndex((t) => t.id === currentTrack.id);
+    if (list.length > 1 && idx >= 0 && idx < list.length - 1) return { kind: "project", entry: { track: list[idx + 1], project: currentProject } };
+    if (repeatMode === "all" && list.length > 1) return { kind: "project", entry: { track: list[0], project: currentProject } };
+    return { kind: "stop" };
+  };
+  const nextPlanRef = useRef<{ forTrackId: string; plan: NextPlan } | null>(null);
+  const [nextPlanState, setNextPlanState] = useState<{ forTrackId: string; plan: NextPlan } | null>(null);
+  // (el aleatorio de la fila se elige una sola vez por tema, así lo que se carga es lo que suena)
+  useEffect(() => {
+    const np = { forTrackId: currentTrack.id, plan: planNext() };
+    nextPlanRef.current = np;
+    setNextPlanState(np);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTrack.id, userQueue, playContext, repeatMode, shuffle, currentProject.id]);
+  const plannedNext = nextPlanState?.forTrackId === currentTrack.id ? nextPlanState.plan : null;
+  const plannedNextId = plannedNext?.entry?.track.id || "";
+  // Conseguir YA el link del siguiente (con la app activa) y dejarlo cargado en el reproductor
+  useEffect(() => {
+    const e = plannedNext?.entry;
+    if (!e || plannedNext.kind === "repeat" || !/^[0-9a-f-]{36}$/i.test(e.track.id)) {
+      setNextUp(null);
+      return;
+    }
+    if (!e.track.customAudioUrl && !customAudioMap[e.track.id]) {
+      void resolveTrackAudioUrl(e.track.id).then((u) => u && setCustomAudioMap((prev) => ({ ...prev, [e.track.id]: u })));
+    }
+    if (wantLossless() && hqAudioMap[e.track.id] === undefined) {
+      void resolveLosslessUrl(e.track.id).then((u) => setHqAudioMap((prev) => ({ ...prev, [e.track.id]: u || "" })));
+    }
+    setNextUp(pickAudio(e.track) || null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plannedNextId, plannedNext?.kind, customAudioMap[plannedNextId], hqAudioMap[plannedNextId]]);
+
   onTrackEndedRef.current = () => {
+    // Lo planeado de antemano (es lo que el reproductor ya dejó sonando si cambió solo)
+    const planned = nextPlanRef.current?.forTrackId === currentTrack.id ? nextPlanRef.current.plan : null;
+    if (planned && planned.entry && planned.kind !== "repeat") {
+      if (planned.kind === "queue") setUserQueue((q) => q.slice(1));
+      if (planned.kind !== "project") keepContextRef.current = true;
+      playTrack(planned.entry.track, planned.entry.project, playerExpanded);
+      return;
+    }
     if (repeatMode === "one") {
       sfx.seek(0);
       sfx.resumeGroove(
