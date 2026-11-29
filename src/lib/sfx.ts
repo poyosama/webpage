@@ -122,6 +122,27 @@ export function setNextUp(url: string | null) {
   nextUpUrl = url && /^(https?:|blob:)/.test(url) ? url : null;
 }
 
+// ==================== FIN "TRABADO" (iPhone) ====================
+// Safari a veces calcula mal la duración de un MP3: el audio se termina de verdad un poco antes y nunca
+// llega el evento "ended" (queda clavado en 2:01 / 2:01). Si estamos a <2 s del final y el audio se frena
+// o deja de avanzar, se da por terminado.
+let lastMoveTime = -1;
+let lastMoveAt = 0;
+function nearEnd(el: HTMLAudioElement) {
+  return Number.isFinite(el.duration) && el.duration > 3 && el.currentTime >= el.duration - 2;
+}
+function watchStuckEnd(el: HTMLAudioElement) {
+  const check = () => {
+    if (virtualPlaying && !endedConsumed && nearEnd(el)) handleAudioElEnded();
+  };
+  el.addEventListener("waiting", () => setTimeout(check, 1200));
+  el.addEventListener("stalled", () => setTimeout(check, 1200));
+  el.addEventListener("pause", () => {
+    // pausa que no pedimos (la hace el sistema al quedarse sin audio al final)
+    if (virtualPlaying) check();
+  });
+}
+
 function handleAudioElEnded() {
   if (reusableAudioEl && reusableAudioEl.src === SILENT_WAV) return; // terminó el silencio de desbloqueo
   if (endedConsumed) return;
@@ -418,6 +439,7 @@ export const sfx = {
       reusableAudioEl.preload = "auto";
       reusableAudioEl.addEventListener("ended", handleAudioElEnded);
       watchLossless(reusableAudioEl);
+      watchStuckEnd(reusableAudioEl);
     }
     const el = reusableAudioEl;
     if (!el.paused) return; // ya está sonando: está desbloqueado
@@ -432,8 +454,16 @@ export const sfx = {
   getPlaybackState() {
     const now = performance.now();
     if (currentAudioEl && !Number.isNaN(currentAudioEl.duration) && currentAudioEl.duration > 0) {
+      // ¿avanza? (si está cerca del final y lleva 1,2 s quieto sonando, el audio ya se terminó)
+      const ct = currentAudioEl.currentTime;
+      if (ct !== lastMoveTime) {
+        lastMoveTime = ct;
+        lastMoveAt = now;
+      }
+      const stuckAtEnd = virtualPlaying && !currentAudioEl.paused && nearEnd(currentAudioEl) && now - lastMoveAt > 1200;
       const rawEnded =
         currentAudioEl.ended ||
+        stuckAtEnd ||
         (virtualPlaying &&
           currentAudioEl.duration > 1 &&
           currentAudioEl.currentTime >= currentAudioEl.duration - 0.08);
@@ -558,6 +588,7 @@ export const sfx = {
           reusableAudioEl.preload = "auto";
           reusableAudioEl.addEventListener("ended", handleAudioElEnded);
           watchLossless(reusableAudioEl);
+          watchStuckEnd(reusableAudioEl);
         }
         currentAudioEl = reusableAudioEl;
         currentAudioEl.src = audioUrl;
