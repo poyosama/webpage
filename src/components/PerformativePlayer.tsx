@@ -50,6 +50,7 @@ export default function PerformativePlayer({
   onClose,
   onJumpToProject,
   onOpenEditTrack,
+  onRecordVideo,
   onOpenArtist,
   meId,
   onSaveTrack,
@@ -83,6 +84,8 @@ export default function PerformativePlayer({
   onClose: () => void;
   onJumpToProject: (projectId: string) => void;
   onOpenEditTrack: () => void;
+  /** Abre el grabador "Grabarme" con este track */
+  onRecordVideo?: () => void;
   /** Tocar un nombre abre el perfil de ese artista */
   onOpenArtist?: (name: string) => void;
   /** cuenta logueada (para comentar) */
@@ -982,6 +985,23 @@ export default function PerformativePlayer({
 
             {/* Opciones estilo Spotify (IMG_3924.png) */}
             <div className="spotify-sheet-list">
+              {onRecordVideo && (
+                <button
+                  type="button"
+                  className="spotify-sheet-item"
+                  onClick={() => {
+                    sfx.open();
+                    setOptionsSheetOpen(false);
+                    onRecordVideo();
+                  }}
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="2" y="6" width="14" height="12" rx="2" />
+                    <path d="M16 10l6-3v10l-6-3z" />
+                  </svg>
+                  <span>Grabarme con el tema</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="spotify-sheet-item"

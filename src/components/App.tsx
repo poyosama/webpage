@@ -121,6 +121,7 @@ const ManifoldLibrary3D = dynamic(() => import("./ManifoldLibrary3D"), { ssr: fa
 const CreateProjectScreen = dynamic(() => import("./CreateProjectScreen"), { ssr: false });
 const ImportFoldersModal = dynamic(() => import("./ImportFoldersModal"), { ssr: false });
 const LandingScene = dynamic(() => import("./LandingScene"), { ssr: false });
+const SnippetRecorder = dynamic(() => import("./SnippetRecorder"), { ssr: false });
 
 type ScreenTab = "inicio" | "subir" | "biblioteca" | "perfil" | "crear-proyecto";
 
@@ -554,6 +555,8 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   // Modal "Compartir track"
   const [invitingTrack, setInvitingTrack] = useState<{ projectId: string; track: Track } | null>(null);
   const [invitingProjectId, setInvitingProjectId] = useState<string | null>(null);
+  // Grabador "Grabarme" (cámara + fragmento del tema → video para historias)
+  const [recordingTrack, setRecordingTrack] = useState<{ track: Track; coverUrl?: string | null } | null>(null);
   // Estados de la vista móvil estilo [untitled] adentro del proyecto
   const [projectSearchOpen, setProjectSearchOpen] = useState<boolean>(false);
   const [projectSearchQuery, setProjectSearchQuery] = useState<string>("");
@@ -1750,6 +1753,24 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   };
 
   const togglePlayRef = useRef(togglePlay);
+  // URL del audio del track del grabador (estable por track, así el grabador no lo vuelve a bajar)
+  const recorderTrackRef = useRef<Track | null>(null);
+  recorderTrackRef.current = recordingTrack?.track || null;
+  const recorderAudioUrl = useCallback(async () => {
+    const t = recorderTrackRef.current;
+    if (!t) return undefined;
+    return t.customAudioUrl || customAudioMap[t.id] || (await resolveTrackAudioUrl(t.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recordingTrack?.track.id]);
+  /** Abre el grabador de videos para un track (pausa lo que esté sonando: el tema lo pone el grabador) */
+  const openRecorder = (t: Track, p?: Project | null) => {
+    if (isPlaying) {
+      setIsPlaying(false);
+      sfx.pause();
+      sfx.pauseGroove();
+    }
+    setRecordingTrack({ track: t, coverUrl: t.coverUrl || p?.coverUrl || null });
+  };
   togglePlayRef.current = togglePlay;
   const hasEnteredInspectorRef = useRef(false);
   const inspectorTouchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -5679,6 +5700,18 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                       </svg>
                                       <span>Descargar audio</span>
                                     </button>
+                                    <button
+                                      type="button"
+                                      className="untitled-track-menu-btn"
+                                      onClick={() => {
+                                        sfx.open();
+                                        setMobileTrackMenuId(null);
+                                        openRecorder(t, activeProject);
+                                      }}
+                                    >
+                                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="6" width="14" height="12" rx="2" /><path d="M16 10l6-3v10l-6-3z" /></svg>
+                                      <span>Grabarme con el tema</span>
+                                    </button>
                                     {activeIsMine && (
                                       <button
                                         type="button"
@@ -6383,6 +6416,19 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                       }}
                                     >
                                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11" /><polyline points="7 10 12 15 17 10" /><path d="M5 19h14" /></svg>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="row-icon-btn"
+                                      aria-label={`Grabarme con ${t.title}`}
+                                      title="Grabarme con el tema (video para historias)"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        sfx.open();
+                                        openRecorder(t, activeProject);
+                                      }}
+                                    >
+                                      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="6" width="14" height="12" rx="2" /><path d="M16 10l6-3v10l-6-3z" /></svg>
                                     </button>
                                     {activeIsMine && (
                                       <button
@@ -7131,6 +7177,12 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                   setTab("biblioteca");
                 }}
                 onOpenEditTrack={() => setEditingTrack(currentTrack)}
+                onRecordVideo={() =>
+                  openRecorder(
+                    currentTrack,
+                    projects.find((p) => p.tracks.some((t) => t.id === currentTrack.id)) || currentProject
+                  )
+                }
                 onOpenArtist={(n) => navigateToArtist(n)}
                 onSaveTrack={handleSaveTrackAndClip}
                 theme={theme}
@@ -7202,6 +7254,17 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
           />
         )}
       </AnimatePresence>
+
+      {/* ==================== GRABADOR "GRABARME" ==================== */}
+      {recordingTrack && (
+        <SnippetRecorder
+          key={recordingTrack.track.id}
+          track={recordingTrack.track}
+          coverUrl={recordingTrack.coverUrl}
+          getAudioUrl={recorderAudioUrl}
+          onClose={() => setRecordingTrack(null)}
+        />
+      )}
 
       {/* ==================== MODAL "COMPARTIR TRACK" ==================== */}
       <AnimatePresence>
