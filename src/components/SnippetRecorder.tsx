@@ -28,7 +28,14 @@ const MIN_LEN = 5;
 const MAX_LEN = 60; // lo máximo de una historia de Instagram
 const BINS = 140;
 
-type Phase = "loading" | "error" | "setup" | "countdown" | "recording" | "review";
+type Phase = "loading" | "error" | "setup" | "countdown" | "recording" | "rendering" | "review";
+/** "corrido" = una sola toma · "clips" = 3–8 tomas cortas que se pegan en los golpes (808 / claps) */
+type Mode = "corrido" | "clips";
+/** offset = segundo del clip en el que cae el inicio de su parte del tema */
+type Clip = { url: string; offset: number; mirror: boolean };
+const MIN_CLIPS = 3;
+const MAX_CLIPS = 8;
+const CLIP_LEAD = 0.8; // cuánto del tema suena antes de cada clip (para entrar a tiempo)
 type Facing = "user" | "environment";
 type Result = { url: string; blob: Blob; ext: string; type: string };
 
@@ -68,6 +75,110 @@ async function fetchMedia(url: string): Promise<Blob> {
     if (!buf.byteLength) break;
   }
   return new Blob(parts, { type });
+}
+
+/**
+ * Dónde cortar: se filtra el fragmento en graves (808/bombo) y en la zona de los claps, se mide la energía
+ * cada 10 ms y se buscan los golpes (subidas bruscas). Para cada corte ideal (partes iguales) se elige el
+ * golpe más fuerte cerca, así cada clip arranca en un golpe.
+ */
+async function findCuts(buf: AudioBuffer, a: number, b: number, n: number): Promise<number[]> {
+  const len = b - a;
+  const even = Array.from({ length: n + 1 }, (_, k) => a + (k * len) / n);
+  try {
+    const sr = 22050;
+    const OAC = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+    const off = new OAC(2, Math.max(1, Math.ceil(len * sr)), sr);
+    const src = off.createBufferSource();
+    src.buffer = buf;
+    const low = off.createBiquadFilter();
+    low.type = "lowpass";
+    low.frequency.value = 140;
+    const clap = off.createBiquadFilter();
+    clap.type = "bandpass";
+    clap.frequency.value = 2400;
+    clap.Q.value = 0.8;
+    const merge = off.createChannelMerger(2);
+    src.connect(low);
+    src.connect(clap);
+    low.connect(merge, 0, 0);
+    clap.connect(merge, 0, 1);
+    merge.connect(off.destination);
+    src.start(0, a, len);
+    const out = await off.startRendering();
+    const hop = Math.round(sr / 100);
+    const frames = Math.floor(out.length / hop);
+    const onsetOf = (ch: Float32Array) => {
+      const e = new Float32Array(frames);
+      let maxE = 1e-9;
+      for (let f = 0; f < frames; f++) {
+        let sum = 0;
+        for (let j = f * hop; j < (f + 1) * hop; j++) sum += ch[j] * ch[j];
+        e[f] = sum / hop;
+        if (e[f] > maxE) maxE = e[f];
+      }
+      const o = new Float32Array(frames);
+      let maxO = 1e-9;
+      for (let f = 3; f < frames; f++) {
+        const prev = (e[f - 1] + e[f - 2] + e[f - 3]) / 3;
+        const rise = Math.log(e[f] + 1e-7) - Math.log(prev + 1e-7);
+        o[f] = rise > 0 ? rise * Math.sqrt(e[f] / maxE) : 0; // golpes fuertes pesan más que ruiditos
+        if (o[f] > maxO) maxO = o[f];
+      }
+      for (let f = 0; f < frames; f++) o[f] /= maxO;
+      return o;
+    };
+    const lo = onsetOf(out.getChannelData(0));
+    const hi = onsetOf(out.getChannelData(1));
+    const comb = new Float32Array(frames);
+    for (let f = 0; f < frames; f++) comb[f] = lo[f] + 0.85 * hi[f];
+    const seg = len / n;
+    const cuts = [a];
+    for (let k = 1; k < n; k++) {
+      const ideal = k * seg;
+      const win = seg * 0.32;
+      let best = ideal;
+      let bestScore = -1;
+      const f0 = Math.max(0, Math.floor((ideal - win) * 100));
+      const f1 = Math.min(frames - 1, Math.ceil((ideal + win) * 100));
+      for (let f = f0; f <= f1; f++) {
+        const t = f / 100;
+        const score = comb[f] * (1 - (0.35 * Math.abs(t - ideal)) / win);
+        if (score > bestScore) {
+          bestScore = score;
+          best = t;
+        }
+      }
+      const prev = cuts[cuts.length - 1] - a;
+      const t = bestScore > 0.08 ? Math.max(best, prev + 0.6) : ideal;
+      cuts.push(a + Math.min(t, len - 0.6));
+    }
+    cuts.push(b);
+    return cuts;
+  } catch {
+    return even;
+  }
+}
+
+/** Formato para grabar solo la cámara (los clips), sin audio */
+function pickVideoMime(): string {
+  if (typeof MediaRecorder === "undefined") return "";
+  const safari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
+  const list = [
+    "video/mp4;codecs=avc1.640028",
+    "video/mp4;codecs=avc1.42E01E",
+    "video/mp4;codecs=avc1",
+    ...(safari ? ["video/mp4"] : []),
+    "video/webm;codecs=vp9",
+    "video/webm;codecs=vp8",
+    "video/webm",
+  ];
+  for (const t of list) {
+    try {
+      if (MediaRecorder.isTypeSupported(t)) return t;
+    } catch {}
+  }
+  return "";
 }
 
 function pickMime(): { type: string; ext: string } {
@@ -149,6 +260,34 @@ export default function SnippetRecorder({
   const [saved, setSaved] = useState(false);
   const [canShareFiles, setCanShareFiles] = useState(false);
   const [toast, setToast] = useState("");
+  const [mode, setMode] = useState<Mode>("corrido");
+  const [clipCount, setClipCount] = useState(5);
+  const [cuts, setCuts] = useState<number[]>([]);
+  const [clips, setClips] = useState<(Clip | null)[]>([]);
+  const [clipIdx, setClipIdx] = useState(0);
+  const [renderPct, setRenderPct] = useState(0);
+  const cutsRef = useRef(cuts);
+  cutsRef.current = cuts;
+  const clipsRef = useRef(clips);
+  clipsRef.current = clips;
+  const clipIdxRef = useRef(clipIdx);
+  clipIdxRef.current = clipIdx;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  // mientras se arma el video, el canvas dibuja el clip que toca (en vez de la cámara en vivo)
+  const srcVideoRef = useRef<{ el: HTMLVideoElement; mirror: boolean } | null>(null);
+  const clipBoxRef = useRef<HTMLDivElement | null>(null);
+  // alto del panel de abajo (en compu el video se achica para no quedar tapado)
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const [bottomH, setBottomH] = useState(132);
+  useEffect(() => {
+    const el = bottomRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setBottomH(Math.round(el.getBoundingClientRect().height)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const renderAbortRef = useRef<(() => void) | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -166,6 +305,13 @@ export default function SnippetRecorder({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingRef = useRef(false);
   const coverImgRef = useRef<HTMLImageElement | null>(null);
+  // logo oficial (mismo origen: no "mancha" el canvas)
+  const logoImgRef = useRef<HTMLImageElement | null>(null);
+  useEffect(() => {
+    const img = new Image();
+    img.onload = () => (logoImgRef.current = img);
+    img.src = "/brand/logo-el-tablero-white-alpha.png";
+  }, []);
   const facingRef = useRef<Facing>("user");
   const barsRef = useRef<Float32Array>(new Float32Array(36));
   const rangeRef = useRef(range);
@@ -391,7 +537,7 @@ export default function SnippetRecorder({
   }, []);
 
   const playSegment = useCallback(
-    (start: number, len: number, onEnd?: () => void) => {
+    (start: number, len: number, onEnd?: () => void, atTime?: number) => {
       const actx = actxRef.current;
       const buf = bufferRef.current;
       const master = masterRef.current;
@@ -401,7 +547,7 @@ export default function SnippetRecorder({
       s.buffer = buf;
       const g = actx.createGain();
       // fade cortito para que no haga "click" al principio y al final
-      const at = actx.currentTime + 0.06;
+      const at = atTime ?? actx.currentTime + 0.06;
       g.gain.setValueAtTime(0, at);
       g.gain.linearRampToValueAtTime(1, at + 0.03);
       g.gain.setValueAtTime(1, at + Math.max(0.05, len - 0.08));
@@ -455,7 +601,9 @@ export default function SnippetRecorder({
 
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
-      const v = videoRef.current;
+      const ov = srcVideoRef.current;
+      const v = ov?.el || videoRef.current;
+      const mirror = ov ? ov.mirror : facingRef.current === "user";
       ctx.fillStyle = "#050505";
       ctx.fillRect(0, 0, W, H);
 
@@ -465,7 +613,7 @@ export default function SnippetRecorder({
         const dw = v.videoWidth * sc;
         const dh = v.videoHeight * sc;
         ctx.save();
-        if (facingRef.current === "user") {
+        if (mirror) {
           ctx.translate(W, 0);
           ctx.scale(-1, 1); // como un espejo, igual que en la cámara del celu
         }
@@ -485,15 +633,16 @@ export default function SnippetRecorder({
       ctx.fillStyle = g;
       ctx.fillRect(0, H - L.grad, W, L.grad);
 
-      // marca
-      ctx.fillStyle = "#fff";
+      // marca: el logo oficial (SVG blanco), chico y semitransparente
       ctx.textBaseline = "alphabetic";
-      ctx.font = `800 ${L.brand}px ${font}`;
-      ctx.fillText("EL TABLERO.", L.pad, L.brandY);
-      ctx.font = `500 ${L.tag}px ${mono}`;
-      ctx.fillStyle = "rgba(255,255,255,0.7)";
-      const tag = "ESCENA UG";
-      ctx.fillText(tag, W - L.pad - ctx.measureText(tag).width, L.brandY - 4);
+      const logo = logoImgRef.current;
+      if (logo) {
+        const lw = P ? 230 : 250;
+        const lh = lw * (logo.naturalHeight / logo.naturalWidth || 0.205);
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(logo, L.pad, L.brandY - lh, lw, lh);
+        ctx.globalAlpha = 1;
+      }
 
       // visualizer: barras con la música (o respirando suave si no suena)
       const an = analyserRef.current;
@@ -656,6 +805,262 @@ export default function SnippetRecorder({
     playSegment(a, b - a, finishTake);
   }, [playSegment, finishTake]);
 
+  // ---------- MODO CLIPS ----------
+  // cortes: al toque partes iguales; después, los golpes reales (808 / claps)
+  useEffect(() => {
+    if (mode !== "clips" || !duration) return;
+    const [a, b] = range;
+    const even = Array.from({ length: clipCount + 1 }, (_, k) => a + (k * (b - a)) / clipCount);
+    setCuts(even);
+    const buf = bufferRef.current;
+    if (!buf) return;
+    let dead = false;
+    const t = window.setTimeout(() => {
+      void findCuts(buf, a, b, clipCount).then((c) => !dead && setCuts(c));
+    }, 220);
+    return () => {
+      dead = true;
+      window.clearTimeout(t);
+    };
+  }, [mode, range, clipCount, duration]);
+
+  const resetClips = useCallback(() => {
+    clipsRef.current.forEach((c) => c && URL.revokeObjectURL(c.url));
+    setClips([]);
+    setClipIdx(0);
+  }, []);
+  /** Cambiar fragmento / cantidad / modo borra los clips grabados: se pregunta antes */
+  const okToReset = () => {
+    if (!clipsRef.current.some(Boolean)) return true;
+    if (!window.confirm("Esto borra los clips que ya grabaste. ¿Seguir?")) return false;
+    resetClips();
+    return true;
+  };
+
+  const clipRecRef = useRef<{ rec: MediaRecorder; cancel: boolean } | null>(null);
+  const beginClip = useCallback(
+    (i: number) => {
+      const cam = camStreamRef.current;
+      const actx = actxRef.current;
+      const c = cutsRef.current;
+      if (!cam || !actx || c.length < i + 2) {
+        flashToast("Necesito la cámara para grabar");
+        setPhase("setup");
+        return;
+      }
+      const mime = pickVideoMime();
+      let rec: MediaRecorder;
+      try {
+        rec = new MediaRecorder(new MediaStream(cam.getVideoTracks()), {
+          ...(mime ? { mimeType: mime } : {}),
+          videoBitsPerSecond: 6_000_000,
+        });
+      } catch {
+        try {
+          rec = new MediaRecorder(new MediaStream(cam.getVideoTracks()));
+        } catch {
+          setErrorMsg("Este navegador no puede grabar video. Probá con Safari (iPhone) o Chrome (Android).");
+          setPhase("error");
+          return;
+        }
+      }
+      const segStart = c[i];
+      const segEnd = c[i + 1];
+      const lead = i === 0 ? 0 : Math.min(CLIP_LEAD, segStart);
+      const mirror = facingRef.current === "user";
+      const job = { rec, cancel: false };
+      clipRecRef.current = job;
+      let offset = 0;
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
+      rec.onstart = () => {
+        const t0 = actx.currentTime;
+        const at = t0 + 0.12;
+        offset = at - t0 + lead;
+        // suena desde un toque antes del corte y sigue un poquito después (colita para el armado)
+        const tail = Math.min(0.35, Math.max(0, (bufferRef.current?.duration || segEnd) - segEnd));
+        playSegment(segStart - lead, lead + (segEnd - segStart) + tail, () => {
+          window.setTimeout(() => {
+            try {
+              if (rec.state !== "inactive") rec.stop();
+            } catch {}
+          }, 60);
+        }, at);
+      };
+      rec.onstop = () => {
+        clipRecRef.current = null;
+        if (job.cancel) {
+          setPhase("setup");
+          return;
+        }
+        const type = (rec.mimeType || mime || "video/mp4").split(";")[0];
+        const blob = new Blob(chunks, { type });
+        if (!blob.size) {
+          flashToast("No se grabó el clip, probá de nuevo");
+          setPhase("setup");
+          return;
+        }
+        const next = [...clipsRef.current];
+        while (next.length < cutsRef.current.length - 1) next.push(null);
+        if (next[i]) URL.revokeObjectURL(next[i]!.url);
+        next[i] = { url: URL.createObjectURL(blob), offset, mirror };
+        setClips(next);
+        clipsRef.current = next;
+        const missing = next.findIndex((x) => !x);
+        if (missing === -1) {
+          void renderClips(next);
+        } else {
+          setClipIdx(missing);
+          setPhase("setup");
+        }
+      };
+      rec.start(250);
+      setPhase("recording");
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [playSegment]
+  );
+
+  /** Cortar un clip a la mitad lo descarta (si no, quedaría corto para su parte del tema) */
+  const cancelClip = () => {
+    const job = clipRecRef.current;
+    if (!job) return;
+    job.cancel = true;
+    stopSegment();
+    try {
+      if (job.rec.state !== "inactive") job.rec.stop();
+    } catch {}
+    flashToast("Clip descartado");
+  };
+
+  /** Armar: reproduce los clips en orden sobre el tema entero y graba el canvas (tiempo real) */
+  const renderClips = useCallback(
+    async (list: (Clip | null)[]) => {
+      const actx = actxRef.current;
+      const canvas = canvasRef.current;
+      const recDest = recDestRef.current;
+      const box = clipBoxRef.current;
+      const c = cutsRef.current;
+      if (!actx || !canvas || !recDest || !box || list.some((x) => !x)) return;
+      setPhase("rendering");
+      setRenderPct(0);
+      await actx.resume().catch(() => {});
+      box.innerHTML = "";
+      const vids = (list as Clip[]).map((cl) => {
+        const v = document.createElement("video");
+        v.muted = true;
+        v.playsInline = true;
+        v.setAttribute("playsinline", "");
+        v.preload = "auto";
+        v.src = cl.url;
+        box.appendChild(v);
+        return v;
+      });
+      await Promise.all(
+        vids.map(
+          (v) =>
+            new Promise<void>((res) => {
+              if (v.readyState >= 2) return res();
+              const done = () => res();
+              v.addEventListener("loadeddata", done, { once: true });
+              v.addEventListener("error", done, { once: true });
+              window.setTimeout(done, 5000);
+              v.load();
+            })
+        )
+      );
+      const [a, b] = rangeRef.current;
+      const rel = c.map((x) => x - a);
+      const vStream = (canvas as HTMLCanvasElement & { captureStream: (fps?: number) => MediaStream }).captureStream(30);
+      const stream = new MediaStream([...vStream.getVideoTracks(), ...recDest.stream.getAudioTracks()]);
+      const mime = pickMime();
+      let rec: MediaRecorder;
+      try {
+        rec = new MediaRecorder(stream, { ...(mime.type ? { mimeType: mime.type } : {}), videoBitsPerSecond: 8_000_000, audioBitsPerSecond: 192_000 });
+      } catch {
+        rec = new MediaRecorder(stream);
+      }
+      const chunks: Blob[] = [];
+      let aborted = false;
+      let raf = 0;
+      const cleanup = () => {
+        cancelAnimationFrame(raf);
+        srcVideoRef.current = null;
+        vids.forEach((v) => {
+          v.pause();
+          v.removeAttribute("src");
+          v.load();
+        });
+        box.innerHTML = "";
+        vStream.getTracks().forEach((t) => t.stop());
+        renderAbortRef.current = null;
+      };
+      rec.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
+      rec.onstop = () => {
+        cleanup();
+        if (aborted) {
+          setPhase("setup");
+          return;
+        }
+        const type = rec.mimeType || mime.type || "video/mp4";
+        const blob = new Blob(chunks, { type: type.split(";")[0] });
+        if (!blob.size) {
+          flashToast("No se pudo armar el video, probá de nuevo");
+          setPhase("setup");
+          return;
+        }
+        setResult({ url: URL.createObjectURL(blob), blob, ext: type.includes("webm") ? "webm" : "mp4", type: type.split(";")[0] });
+        setSaved(false);
+        setPhase("review");
+      };
+      const audioAt = actx.currentTime + 0.9;
+      const started = vids.map(() => false);
+      srcVideoRef.current = { el: vids[0], mirror: list[0]!.mirror };
+      const stopRec = () =>
+        window.setTimeout(() => {
+          try {
+            if (rec.state !== "inactive") rec.stop();
+          } catch {}
+        }, 150);
+      playSegment(a, b - a, stopRec, audioAt);
+      window.setTimeout(() => {
+        if (!aborted && rec.state === "inactive") rec.start(250);
+      }, Math.max(0, (audioAt - actx.currentTime) * 1000 - 15));
+      const tick = () => {
+        raf = requestAnimationFrame(tick);
+        const pos = actx.currentTime - audioAt;
+        for (let i = 0; i < vids.length; i++) {
+          // cada clip arranca antes de su corte para que justo en el golpe esté en el cuadro correcto
+          if (!started[i] && pos >= rel[i] - (list[i] as Clip).offset - 0.03) {
+            started[i] = true;
+            void vids[i].play().catch(() => {});
+          }
+        }
+        let idx = 0;
+        for (let i = 0; i < rel.length - 1; i++) if (pos >= rel[i]) idx = i;
+        const cur = srcVideoRef.current;
+        if (!cur || cur.el !== vids[idx]) srcVideoRef.current = { el: vids[idx], mirror: (list[idx] as Clip).mirror };
+        setRenderPct(Math.max(0, Math.min(1, pos / (b - a))));
+      };
+      raf = requestAnimationFrame(tick);
+      renderAbortRef.current = () => {
+        aborted = true;
+        stopSegment();
+        try {
+          if (rec.state !== "inactive") rec.stop();
+          else {
+            cleanup();
+            setPhase("setup");
+          }
+        } catch {
+          cleanup();
+          setPhase("setup");
+        }
+      };
+    },
+    [playSegment, stopSegment]
+  );
+
   const cancelCountdown = () => {
     if (countTimer.current) window.clearInterval(countTimer.current);
     countTimer.current = null;
@@ -683,8 +1088,9 @@ export default function SnippetRecorder({
     await actx.resume().catch(() => {});
     stopSegment();
     setPreviewing(false);
+    const go = () => (modeRef.current === "clips" ? beginClip(clipIdxRef.current) : beginRecording());
     if (!timerSec) {
-      beginRecording();
+      go();
       return;
     }
     let n = timerSec;
@@ -696,7 +1102,7 @@ export default function SnippetRecorder({
       if (n <= 0) {
         if (countTimer.current) window.clearInterval(countTimer.current);
         countTimer.current = null;
-        beginRecording();
+        go();
         return;
       }
       setCount(n);
@@ -708,7 +1114,10 @@ export default function SnippetRecorder({
   useEffect(() => {
     const onVis = () => {
       if (document.visibilityState !== "hidden") return;
-      if (phaseRef.current === "recording") finishTake();
+      if (phaseRef.current === "rendering") {
+        renderAbortRef.current?.();
+        flashToast("Se cortó el armado: volvé a tocar Armar video");
+      } else if (phaseRef.current === "recording") modeRef.current === "clips" ? cancelClip() : finishTake();
       else if (phaseRef.current === "countdown") cancelCountdown();
       else if (srcRef.current) {
         stopSegment();
@@ -722,6 +1131,13 @@ export default function SnippetRecorder({
   const retake = () => {
     if (result) URL.revokeObjectURL(result.url);
     setResult(null);
+    if (modeRef.current === "clips") setClipIdx(0);
+    setPhase("setup");
+  };
+  const startOver = () => {
+    if (result) URL.revokeObjectURL(result.url);
+    setResult(null);
+    resetClips();
     setPhase("setup");
   };
 
@@ -734,6 +1150,8 @@ export default function SnippetRecorder({
         if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
       } catch {}
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
+      renderAbortRef.current?.();
+      clipsRef.current.forEach((c) => c && URL.revokeObjectURL(c.url));
     },
     []
   );
@@ -779,8 +1197,10 @@ export default function SnippetRecorder({
   };
 
   const close = () => {
-    if (phase === "recording" || phase === "countdown") {
+    if (phase === "recording" || phase === "countdown" || phase === "rendering") {
       if (!window.confirm("¿Cortar la grabación y salir?")) return;
+    } else if (phase === "setup" && clips.some(Boolean)) {
+      if (!window.confirm("Tenés clips grabados sin armar. ¿Salir igual?")) return;
     } else if (phase === "review" && result && !saved) {
       if (!window.confirm("Todavía no guardaste el video. ¿Salir igual?")) return;
     }
@@ -797,6 +1217,7 @@ export default function SnippetRecorder({
   };
   const onWaveDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!duration || phase !== "setup") return;
+    if (!okToReset()) return;
     if (previewing) {
       stopSegment();
       setPreviewing(false);
@@ -839,18 +1260,38 @@ export default function SnippetRecorder({
     dragRef.current = null;
   };
   const setLen = (len: number) => {
-    if (!duration) return;
+    if (!duration || !okToReset()) return;
     const l = Math.min(len, duration);
     const a = Math.min(range[0], duration - l);
     setRange([Math.max(0, a), Math.max(0, a) + l]);
   };
   const nudge = (side: "a" | "b", d: number) => {
+    if (!okToReset()) return;
     const [a, b] = range;
     const maxLen = Math.min(MAX_LEN, duration);
     const minLen = Math.min(MIN_LEN, duration);
     if (side === "a") setRange([Math.min(b - minLen, Math.max(Math.max(0, b - maxLen), a + d)), b]);
     else setRange([a, Math.max(a + minLen, Math.min(Math.min(duration, a + maxLen), b + d))]);
   };
+
+  const switchMode = (m: Mode) => {
+    if (m === mode || !okToReset()) return;
+    if (m === "clips" && micOn) void toggleMic(); // en clips va solo el tema
+    setMode(m);
+    setClipIdx(0);
+  };
+  const maxClips = Math.max(MIN_CLIPS, Math.min(MAX_CLIPS, Math.floor((range[1] - range[0]) / 1.2)));
+  const changeCount = (d: number) => {
+    const n = Math.max(MIN_CLIPS, Math.min(maxClips, clipCount + d));
+    if (n === clipCount || !okToReset()) return;
+    setClipCount(n);
+  };
+  useEffect(() => {
+    if (clipCount > maxClips) setClipCount(maxClips);
+  }, [maxClips, clipCount]);
+  const doneClips = clips.filter(Boolean).length;
+  const allClips = mode === "clips" && cuts.length === clipCount + 1 && doneClips === clipCount;
+  const curClipLen = mode === "clips" && cuts.length > clipIdx + 1 ? cuts[clipIdx + 1] - cuts[clipIdx] : 0;
 
   const len = range[1] - range[0];
   const recProgress = phase === "recording" && playhead != null ? (playhead - range[0]) / len : 0;
@@ -859,14 +1300,23 @@ export default function SnippetRecorder({
   // (se carga solo en el navegador: next/dynamic con ssr:false; así el canvas y la cámara existen desde el primer efecto)
   if (typeof document === "undefined") return null;
   return createPortal(
-    <div className={`snrec is-${orient} ${ringlight ? "is-ringlight" : ""}`} role="dialog" aria-label={`Grabar video con ${track.title}`}>
+    <div
+      className={`snrec is-${orient} ${ringlight ? "is-ringlight" : ""}`}
+      style={{ ["--snrec-bh" as string]: `${bottomH}px` }} role="dialog" aria-label={`Grabar video con ${track.title}`}>
       {/* la cámara va a un <video> invisible; lo que se ve es el canvas (= lo que se graba) */}
       <video ref={videoRef} className="snrec-cam" playsInline muted autoPlay />
+      <div ref={clipBoxRef} className="snrec-clipbox" aria-hidden />
 
       <div className="snrec-stage">
         <canvas ref={canvasRef} width={W} height={H} className={`snrec-canvas ${phase === "review" ? "is-hidden" : ""}`} />
         {phase === "review" && result && (
           <video className="snrec-canvas snrec-result" src={result.url} playsInline controls autoPlay loop />
+        )}
+        {phase === "rendering" && (
+          <div className="snrec-building">
+            <span>Armando el video… {Math.round(renderPct * 100)}%</span>
+            <i style={{ width: `${renderPct * 100}%` }} />
+          </div>
         )}
         {phase === "countdown" && (
           <div className="snrec-count" key={count}>
@@ -897,12 +1347,17 @@ export default function SnippetRecorder({
         <button type="button" className="snrec-icon" onClick={close} aria-label="Cerrar">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
-        {phase === "recording" && (
+        {phase === "recording" && mode === "corrido" && (
           <div className="snrec-rec-badge">
             <span className="snrec-dot" /> {fmt(Math.max(0, (playhead ?? range[0]) - range[0]))} / {fmt(len)}
           </div>
         )}
-        {phase !== "review" && (
+        {phase === "recording" && mode === "clips" && (
+          <div className="snrec-rec-badge">
+            <span className="snrec-dot" /> Clip {clipIdx + 1} de {clipCount}
+          </div>
+        )}
+        {phase !== "review" && phase !== "rendering" && (
           <div className="snrec-tools">
             <button type="button" className="snrec-icon" onClick={flipCamera} aria-label={facing === "user" ? "Cámara trasera" : "Cámara frontal"} title="Dar vuelta la cámara">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z" /><path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2" /><path d="M14 9.5V11h-1.5M10 16.5V15h1.5" /></svg>
@@ -943,7 +1398,7 @@ export default function SnippetRecorder({
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg>
                   <span>{timerSec ? `${timerSec}s` : "off"}</span>
                 </button>
-                <button
+                {mode === "corrido" && <button
                   type="button"
                   className={`snrec-icon ${micOn ? "is-on" : ""}`}
                   onClick={() => void toggleMic()}
@@ -956,7 +1411,7 @@ export default function SnippetRecorder({
                   ) : (
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M3 3l18 18" /></svg>
                   )}
-                </button>
+                </button>}
               </>
             )}
           </div>
@@ -966,7 +1421,26 @@ export default function SnippetRecorder({
       {toast && <div className="snrec-toast">{toast}</div>}
 
       {/* panel de abajo */}
-      <div className="snrec-bottom">
+      <div className="snrec-bottom" ref={bottomRef}>
+        {phase === "setup" && (
+          <div className="snrec-moderow">
+            <div className="snrec-mode" role="tablist" aria-label="Cómo grabar">
+              <button type="button" role="tab" aria-selected={mode === "corrido"} className={mode === "corrido" ? "is-on" : ""} onClick={() => switchMode("corrido")}>
+                De corrido
+              </button>
+              <button type="button" role="tab" aria-selected={mode === "clips"} className={mode === "clips" ? "is-on" : ""} onClick={() => switchMode("clips")}>
+                Clips
+              </button>
+            </div>
+            {mode === "clips" && (
+              <div className="snrec-count-step" aria-label="Cantidad de clips">
+                <button type="button" onClick={() => changeCount(-1)} disabled={clipCount <= MIN_CLIPS} aria-label="Menos clips">−</button>
+                <span>{clipCount} clips</span>
+                <button type="button" onClick={() => changeCount(1)} disabled={clipCount >= maxClips} aria-label="Más clips">+</button>
+              </div>
+            )}
+          </div>
+        )}
         {phase === "setup" && (
           <div className="snrec-trim">
             <div className="snrec-trim-head">
@@ -1023,8 +1497,33 @@ export default function SnippetRecorder({
                   <i data-h="r" className="snrec-h r" />
                 </div>
               )}
+              {mode === "clips" &&
+                duration > 0 &&
+                cuts.slice(1, -1).map((c, i) => <em key={i} className="snrec-cut" style={{ left: `${(c / duration) * 100}%` }} />)}
               {playhead != null && duration > 0 && <b className="snrec-head" style={{ left: `${(playhead / duration) * 100}%` }} />}
             </div>
+          </div>
+        )}
+
+        {mode === "clips" && (phase === "setup" || phase === "countdown" || phase === "recording") && cuts.length === clipCount + 1 && (
+          <div className="snrec-chips" role="list" aria-label="Clips">
+            {Array.from({ length: clipCount }, (_, i) => {
+              const done = Boolean(clips[i]);
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  role="listitem"
+                  className={`snrec-chip ${done ? "is-done" : ""} ${i === clipIdx ? "is-cur" : ""}`}
+                  disabled={phase !== "setup"}
+                  onClick={() => setClipIdx(i)}
+                  aria-label={`Clip ${i + 1}${done ? " (grabado, tocá para rehacerlo)" : ""}`}
+                  style={{ flexGrow: Math.max(0.6, cuts[i + 1] - cuts[i]) }}
+                >
+                  {done ? "✓" : i + 1}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -1034,19 +1533,44 @@ export default function SnippetRecorder({
           </div>
         )}
 
-        {(phase === "setup" || phase === "countdown" || phase === "recording") && (
+        {phase === "setup" && allClips && (
+          <div className="snrec-shutter-row">
+            <button type="button" className="snrec-pill" onClick={() => void renderClips(clips)}>
+              Armar video
+            </button>
+            <p className="snrec-hint">Tocá un clip de arriba para rehacerlo</p>
+          </div>
+        )}
+        {phase === "rendering" && (
+          <div className="snrec-shutter-row">
+            <button type="button" className="snrec-pill ghost" onClick={() => renderAbortRef.current?.()}>
+              Cancelar
+            </button>
+          </div>
+        )}
+        {(phase === "setup" || phase === "countdown" || phase === "recording") && !(phase === "setup" && allClips) && (
           <div className="snrec-shutter-row">
             <button
               type="button"
               className={`snrec-shutter ${phase === "recording" ? "is-rec" : ""} ${phase === "countdown" ? "is-wait" : ""}`}
               disabled={phase === "setup" && (!bufferRef.current || Boolean(camError))}
-              onClick={() => (phase === "setup" ? void startTake() : phase === "countdown" ? cancelCountdown() : finishTake())}
-              aria-label={phase === "recording" ? "Terminar la toma" : phase === "countdown" ? "Cancelar" : "Grabar"}
+              onClick={() =>
+                phase === "setup" ? void startTake() : phase === "countdown" ? cancelCountdown() : mode === "clips" ? cancelClip() : finishTake()
+              }
+              aria-label={
+                phase === "recording" ? (mode === "clips" ? "Descartar el clip" : "Terminar la toma") : phase === "countdown" ? "Cancelar" : mode === "clips" ? `Grabar clip ${clipIdx + 1}` : "Grabar"
+              }
             >
               <span />
             </button>
-            {phase === "setup" && <p className="snrec-hint">Tocá para grabar · el video dura lo que el fragmento</p>}
-            {phase === "recording" && <p className="snrec-hint">Tocá para cortar antes</p>}
+            {phase === "setup" && mode === "corrido" && <p className="snrec-hint">Tocá para grabar · el video dura lo que el fragmento</p>}
+            {phase === "setup" && mode === "clips" && (
+              <p className="snrec-hint">
+                Grabá el clip {clipIdx + 1} de {clipCount} · {curClipLen.toFixed(1)} s · los cortes caen en los golpes
+              </p>
+            )}
+            {phase === "recording" && mode === "corrido" && <p className="snrec-hint">Tocá para cortar antes</p>}
+            {phase === "recording" && mode === "clips" && <p className="snrec-hint">Tocá para descartar este clip</p>}
           </div>
         )}
 
@@ -1054,8 +1578,13 @@ export default function SnippetRecorder({
           <div className="snrec-review">
             <button type="button" className="snrec-pill ghost" onClick={retake}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
-              Otra toma
+              {mode === "clips" ? "Rehacer clips" : "Otra toma"}
             </button>
+            {mode === "clips" && (
+              <button type="button" className="snrec-pill ghost" onClick={startOver}>
+                De cero
+              </button>
+            )}
             <button type="button" className="snrec-pill ghost" onClick={download}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v11" /><polyline points="7 10 12 15 17 10" /><path d="M5 19h14" /></svg>
               Descargar

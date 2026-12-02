@@ -556,3 +556,156 @@
     max-width: 90px;
   }
 }
+
+/* ==================== MODO CLIPS ==================== */
+.snrec-clipbox {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.snrec-clipbox video {
+  width: 2px;
+  height: 2px;
+}
+.snrec-moderow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.snrec-mode,
+.snrec-count-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(16, 16, 16, 0.62);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.snrec-mode button {
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.75);
+  background: transparent;
+  cursor: pointer;
+}
+.snrec-mode button.is-on {
+  color: #000;
+  background: #fff;
+}
+.snrec-count-step span {
+  min-width: 64px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+.snrec-count-step button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+}
+.snrec-count-step button:disabled {
+  opacity: 0.3;
+}
+.snrec-cut {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: #ffd60a;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.snrec-chips {
+  display: flex;
+  gap: 5px;
+}
+.snrec-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 34px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff;
+  background: rgba(16, 16, 16, 0.55);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  cursor: pointer;
+}
+.snrec-chip.is-done {
+  border-color: transparent;
+  color: #000;
+  background: #fff;
+}
+.snrec-chip.is-cur {
+  border-color: #ff3b30;
+  box-shadow: 0 0 0 2px rgba(255, 59, 48, 0.35);
+}
+.snrec-chip:disabled {
+  cursor: default;
+}
+.snrec-building {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(320px, 80%);
+  padding: 14px 16px 12px;
+  border-radius: 16px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  background: rgba(10, 10, 10, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  overflow: hidden;
+}
+.snrec-building i {
+  display: block;
+  height: 4px;
+  margin-top: 10px;
+  border-radius: 2px;
+  background: #fff;
+  transition: width 0.1s linear;
+}
+@media (min-width: 900px) {
+  .snrec-bottom {
+    flex-wrap: wrap;
+  }
+  .snrec-moderow {
+    flex-basis: 100%;
+  }
+  .snrec-chips {
+    flex: 0 1 640px;
+  }
+  .snrec-stage {
+    padding-bottom: 176px;
+  }
+}
+
+/* compu: el video siempre arriba del panel (nunca tapado) */
+@media (min-width: 900px) {
+  .snrec .snrec-stage {
+    padding-bottom: calc(var(--snrec-bh, 132px) + 14px);
+  }
+}
