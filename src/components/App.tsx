@@ -715,12 +715,76 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
     );
   };
 
+  // Último punto del puntero mientras se arrastra un track (para el auto-scroll en los bordes)
+  const dragLastPtRef = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
-    if (!draggedTrack) return;
+    if (!draggedTrack) {
+      dragLastPtRef.current = null;
+      return;
+    }
+    // AUTO-SCROLL: arrastrando cerca del borde de abajo/arriba, la lista se desplaza sola
+    // (en el trackpad no se puede hacer scroll mientras se mantiene apretado el click)
+    const EDGE = 90;
+    const MAX_SPEED = 22;
+    const scrollableUp = (start: Element | null): HTMLElement | null => {
+      let el = start as HTMLElement | null;
+      while (el && el !== document.body && el !== document.documentElement) {
+        const st = getComputedStyle(el);
+        if (/(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 4) return el;
+        el = el.parentElement;
+      }
+      return null;
+    };
+    /** Lo que se puede scrollear debajo del puntero, mirando todas las capas (el mini reproductor tapa el borde) */
+    const scrollerAt = (x: number, y: number): HTMLElement => {
+      for (const yy of [y, y - 140, y + 140]) {
+        if (yy < 0 || yy > window.innerHeight) continue;
+        for (const el of document.elementsFromPoint(x, yy)) {
+          const sc = scrollableUp(el);
+          if (sc) return sc;
+        }
+      }
+      return (document.scrollingElement as HTMLElement) || document.documentElement;
+    };
+    const hitTest = (x: number, y: number) => {
+      const elem = document.elementFromPoint(x, y);
+      if (insideCubeOpen) {
+        const rowElem = elem?.closest("[data-track-index]") as HTMLElement | null;
+        const idx = rowElem ? Number(rowElem.getAttribute("data-track-index")) : NaN;
+        if (!isNaN(idx)) setDropTargetTrackIndex(idx);
+      } else {
+        const projectElem = elem?.closest("[data-project-id]") as HTMLElement | null;
+        const targetId = projectElem?.getAttribute("data-project-id") || null;
+        setDropTargetProjectId(targetId && targetId !== draggedTrack.sourceProjectId ? targetId : null);
+      }
+    };
+    let raf = 0;
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const pt = dragLastPtRef.current;
+      if (!pt) return;
+      const h = window.innerHeight;
+      const sc = scrollerAt(pt.x, Math.min(h - 2, Math.max(2, pt.y)));
+      // bordes de la lista visible (no de la ventana): si el puntero pasa el borde, va a toda velocidad
+      const isDoc = sc === document.scrollingElement || sc === document.documentElement;
+      const r = isDoc ? { top: 0, bottom: h } : sc.getBoundingClientRect();
+      const top = Math.max(0, r.top);
+      const bottom = Math.min(h, r.bottom);
+      const edge = Math.max(36, Math.min(EDGE, (bottom - top) * 0.18)); // en listas bajitas, zona más chica
+      let dy = 0;
+      if (pt.y > bottom - edge) dy = Math.ceil(Math.min(1, (pt.y - (bottom - edge)) / edge) * MAX_SPEED);
+      else if (pt.y < top + edge) dy = -Math.ceil(Math.min(1, (top + edge - pt.y) / edge) * MAX_SPEED);
+      if (!dy) return;
+      const before = sc.scrollTop;
+      sc.scrollTop = before + dy;
+      if (sc.scrollTop !== before) hitTest(pt.x, pt.y); // el contenido se movió abajo del puntero
+    };
+    raf = requestAnimationFrame(loop);
 
     const handleWindowPointerMove = (e: PointerEvent) => {
       const x = e.clientX;
       const y = e.clientY;
+      dragLastPtRef.current = { x, y };
       setDragPointer({ x, y });
 
       // Acción B: Si está adentro del proyecto y arrastra hacia la izquierda de la tapa
@@ -797,6 +861,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
     window.addEventListener("pointercancel", handleWindowPointerUp);
 
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener("pointermove", handleWindowPointerMove);
       window.removeEventListener("pointerup", handleWindowPointerUp);
       window.removeEventListener("pointercancel", handleWindowPointerUp);
