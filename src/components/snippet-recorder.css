@@ -718,3 +718,140 @@
     row-gap: 6px;
   }
 }
+
+/* ==================== TIRA DE CORTES (zoom del fragmento) ==================== */
+.snrec-lane-wrap {
+  padding: 8px 12px 10px;
+  border-radius: 18px;
+  background: rgba(16, 16, 16, 0.62);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.snrec-lane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.75);
+}
+.snrec-lane-head div {
+  display: flex;
+  gap: 6px;
+}
+.snrec-lane-head button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+.snrec-lane {
+  position: relative;
+  height: 48px;
+  border-radius: 10px;
+  overflow: visible;
+  touch-action: none;
+}
+.snrec-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-top: 3px solid;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.snrec-seg span {
+  position: absolute;
+  left: 5px;
+  top: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+.snrec-lane-wave {
+  position: absolute;
+  inset: 6px 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  pointer-events: none;
+}
+.snrec-lane-wave span {
+  flex: 1;
+  min-width: 1px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.45);
+}
+.snrec-cut-h {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 30px;
+  margin-left: -15px;
+  cursor: ew-resize;
+  z-index: 2;
+}
+.snrec-cut-h::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: #ffd60a;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+.snrec-cut-h::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 22px;
+  margin: -11px 0 0 -7px;
+  border-radius: 5px;
+  background: #ffd60a;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+@media (min-width: 900px) {
+  .snrec-lane-wrap {
+    flex: 0 1 640px;
+  }
+}
+@media (max-width: 520px) {
+  .snrec-wave {
+    height: 40px;
+  }
+}
+
+/* compu: fragmento y cortes lado a lado (el panel queda bajito y el video grande) */
+@media (min-width: 900px) {
+  .snrec-bottom {
+    column-gap: 12px;
+    row-gap: 10px;
+  }
+  .snrec-bottom > .snrec-trim,
+  .snrec-bottom > .snrec-lane-wrap {
+    flex: 1 1 420px;
+    max-width: 560px;
+  }
+  .snrec-bottom > .snrec-chips {
+    flex: 0 1 560px;
+  }
+}
+@media (min-width: 900px) {
+  .snrec-bottom > .snrec-moderow {
+    flex: 0 0 100%;
+    max-width: none;
+  }
+}

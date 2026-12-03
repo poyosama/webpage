@@ -85,7 +85,8 @@ async function fetchMedia(url: string): Promise<Blob> {
  * cada 10 ms y se buscan los golpes (subidas bruscas). Para cada corte ideal (partes iguales) se elige el
  * golpe más fuerte cerca, así cada clip arranca en un golpe.
  */
-async function findCuts(buf: AudioBuffer, a: number, b: number, n: number): Promise<number[]> {
+type Onsets = { a: number; env: Float32Array };
+async function findCuts(buf: AudioBuffer, a: number, b: number, n: number, onEnv?: (o: Onsets) => void): Promise<number[]> {
   const len = b - a;
   const even = Array.from({ length: n + 1 }, (_, k) => a + (k * len) / n);
   try {
@@ -135,6 +136,7 @@ async function findCuts(buf: AudioBuffer, a: number, b: number, n: number): Prom
     const hi = onsetOf(out.getChannelData(1));
     const comb = new Float32Array(frames);
     for (let f = 0; f < frames; f++) comb[f] = lo[f] + 0.85 * hi[f];
+    onEnv?.({ a, env: comb });
     const seg = len / n;
     const cuts = [a];
     for (let k = 1; k < n; k++) {
@@ -162,6 +164,24 @@ async function findCuts(buf: AudioBuffer, a: number, b: number, n: number): Prom
     return even;
   }
 }
+
+/** Formato para grabar solo la cámara (los clips), sin audio */
+/** Orden de las tomas al azar: todas aparecen parejo y nunca la misma dos veces seguidas */
+function shuffleAssign(segs: number, takes: number): number[] {
+  const out: number[] = [];
+  while (out.length < segs) {
+    const block = Array.from({ length: takes }, (_, i) => i);
+    for (let i = block.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [block[i], block[j]] = [block[j], block[i]];
+    }
+    if (out.length && block[0] === out[out.length - 1] && takes > 1) [block[0], block[1]] = [block[1], block[0]];
+    out.push(...block);
+  }
+  return out.slice(0, segs);
+}
+/** Colores de cada toma (en la tira de cortes y en las fichas) */
+const TAKE_COLORS = ["#ff453a", "#ffd60a", "#30d158", "#0a84ff", "#bf5af2", "#ff9f0a", "#64d2ff", "#ff375f"];
 
 /** Formato para grabar solo la cámara (los clips), sin audio */
 function pickVideoMime(): string {
@@ -266,6 +286,12 @@ export default function SnippetRecorder({
   const [mode, setMode] = useState<Mode>("corrido");
   const [clipCount, setClipCount] = useState(4);
   const [pace, setPace] = useState<Pace>("medio");
+  const [assign, setAssign] = useState<number[]>([]);
+  const assignRef = useRef(assign);
+  assignRef.current = assign;
+  const [manualCuts, setManualCuts] = useState(false);
+  const [autoNonce, setAutoNonce] = useState(0);
+  const onsetsRef = useRef<Onsets | null>(null);
   const clipCountRef = useRef(clipCount);
   clipCountRef.current = clipCount;
   const [cuts, setCuts] = useState<number[]>([]);
@@ -820,17 +846,25 @@ export default function SnippetRecorder({
     const n = Math.max(clipCount, Math.round((b - a) / PACE_SEC[pace]));
     const even = Array.from({ length: n + 1 }, (_, k) => a + (k * (b - a)) / n);
     setCuts(even);
+    setManualCuts(false);
     const buf = bufferRef.current;
     if (!buf) return;
     let dead = false;
     const t = window.setTimeout(() => {
-      void findCuts(buf, a, b, n).then((c) => !dead && setCuts(c));
+      void findCuts(buf, a, b, n, (o) => (onsetsRef.current = o)).then((c) => !dead && setCuts(c));
     }, 220);
     return () => {
       dead = true;
       window.clearTimeout(t);
     };
-  }, [mode, range, clipCount, pace, duration]);
+  }, [mode, range, clipCount, pace, duration, autoNonce]);
+
+  // orden de las tomas: se sortea cuando cambia la cantidad de partes o de tomas
+  const segCount = Math.max(0, cuts.length - 1);
+  useEffect(() => {
+    if (mode !== "clips" || !segCount) return;
+    setAssign(shuffleAssign(segCount, clipCount));
+  }, [mode, segCount, clipCount]);
 
   const resetClips = useCallback(() => {
     clipsRef.current.forEach((c) => c && URL.revokeObjectURL(c.url));
@@ -1027,7 +1061,9 @@ export default function SnippetRecorder({
       const audioAt = actx.currentTime + 1.1;
       const takes = list as Clip[];
       const segs = rel.length - 1;
-      const assign = Array.from({ length: segs }, (_, k) => k % takes.length);
+      const saved = assignRef.current;
+      const assign =
+        saved.length === segs && saved.every((x) => x < takes.length) ? saved : shuffleAssign(segs, takes.length);
       const prepared = new Array(segs).fill(false);
       srcVideoRef.current = { el: vids[0], mirror: takes[0].mirror };
       const stopRec = () =>
@@ -1310,6 +1346,79 @@ export default function SnippetRecorder({
     setMode(m);
     setClipIdx(0);
   };
+  // tira con zoom del fragmento: forma de onda + tramos coloreados por toma + cortes que se arrastran
+  const laneRef = useRef<HTMLDivElement | null>(null);
+  const cutDragRef = useRef<number | null>(null);
+  const fragPeaks = useMemo(() => {
+    const buf = bufferRef.current;
+    if (!buf || mode !== "clips") return [] as number[];
+    const ch = buf.getChannelData(0);
+    const sr = buf.sampleRate;
+    const [a, b] = range;
+    const N = 90;
+    const out: number[] = [];
+    for (let i = 0; i < N; i++) {
+      const s0 = Math.floor((a + ((b - a) * i) / N) * sr);
+      const s1 = Math.floor((a + ((b - a) * (i + 1)) / N) * sr);
+      let m = 0;
+      for (let j = s0; j < s1; j += 32) m = Math.max(m, Math.abs(ch[j] || 0));
+      out.push(m);
+    }
+    const top = Math.max(...out, 0.0001);
+    return out.map((v) => v / top);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range, mode, duration]);
+  const laneSec = (clientX: number) => {
+    const el = laneRef.current;
+    if (!el) return range[0];
+    const r = el.getBoundingClientRect();
+    return range[0] + Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * (range[1] - range[0]);
+  };
+  const onLaneDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (phase !== "setup") return;
+    const idx = (e.target as HTMLElement).closest("[data-cut]")?.getAttribute("data-cut");
+    if (idx == null) return;
+    cutDragRef.current = Number(idx);
+    if (previewing) {
+      stopSegment();
+      setPreviewing(false);
+    }
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const MIN_SEG = 0.4;
+  const onLaneMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const i = cutDragRef.current;
+    if (i == null) return;
+    const t = laneSec(e.clientX);
+    setCuts((c) => {
+      const n = [...c];
+      n[i] = Math.min(n[i + 1] - MIN_SEG, Math.max(n[i - 1] + MIN_SEG, t));
+      return n;
+    });
+    setManualCuts(true);
+  };
+  /** al soltar: si hay un golpe a menos de 0,15 s, el corte se pega ahí */
+  const onLaneUp = () => {
+    const i = cutDragRef.current;
+    cutDragRef.current = null;
+    const o = onsetsRef.current;
+    if (i == null || !o) return;
+    setCuts((c) => {
+      const n = [...c];
+      const t = n[i] - o.a;
+      let best = -1;
+      let bestV = 0.12;
+      for (let f = Math.max(0, Math.floor((t - 0.15) * 100)); f <= Math.min(o.env.length - 1, Math.ceil((t + 0.15) * 100)); f++) {
+        if (o.env[f] > bestV) {
+          bestV = o.env[f];
+          best = f;
+        }
+      }
+      if (best >= 0) n[i] = Math.min(n[i + 1] - MIN_SEG, Math.max(n[i - 1] + MIN_SEG, o.a + best / 100));
+      return n;
+    });
+  };
+
   const maxClips = MAX_CLIPS;
   /** Sumar o sacar tomas no borra las grabadas (cada una cubre el fragmento entero) */
   const changeCount = (d: number) => {
@@ -1549,6 +1658,52 @@ export default function SnippetRecorder({
           </div>
         )}
 
+        {mode === "clips" && phase === "setup" && cuts.length >= 2 && (
+          <div className="snrec-lane-wrap">
+            <div className="snrec-lane-head">
+              <span>Cortes {manualCuts ? "· a mano" : "· en los golpes"}</span>
+              <div>
+                {manualCuts && (
+                  <button type="button" onClick={() => setAutoNonce((x) => x + 1)} title="Volver a los cortes automáticos">
+                    Auto
+                  </button>
+                )}
+                <button type="button" onClick={() => setAssign(shuffleAssign(segCount, clipCount))} title="Sortear otro orden de tomas">
+                  🔀 Mezclar
+                </button>
+              </div>
+            </div>
+            <div
+              ref={laneRef}
+              className="snrec-lane"
+              onPointerDown={onLaneDown}
+              onPointerMove={onLaneMove}
+              onPointerUp={onLaneUp}
+              onPointerCancel={onLaneUp}
+              aria-label="Cortes del video: arrastrá las rayitas amarillas"
+            >
+              {cuts.slice(0, -1).map((c, k) => {
+                const l = ((c - range[0]) / len) * 100;
+                const w = ((cuts[k + 1] - c) / len) * 100;
+                const take = assign[k] ?? k % clipCount;
+                return (
+                  <div key={k} className="snrec-seg" style={{ left: `${l}%`, width: `${w}%`, background: `${TAKE_COLORS[take % TAKE_COLORS.length]}33`, borderColor: TAKE_COLORS[take % TAKE_COLORS.length] }}>
+                    <span>{take + 1}</span>
+                  </div>
+                );
+              })}
+              <div className="snrec-lane-wave">
+                {fragPeaks.map((p, i) => (
+                  <span key={i} style={{ height: `${12 + p * 80}%` }} />
+                ))}
+              </div>
+              {cuts.slice(1, -1).map((c, i) => (
+                <i key={i} data-cut={i + 1} className="snrec-cut-h" style={{ left: `${((c - range[0]) / len) * 100}%` }} aria-label={`Corte ${i + 1}`} />
+              ))}
+            </div>
+          </div>
+        )}
+
         {mode === "clips" && (phase === "setup" || phase === "countdown" || phase === "recording") && cuts.length >= 2 && (
           <div className="snrec-chips" role="list" aria-label="Clips">
             {Array.from({ length: clipCount }, (_, i) => {
@@ -1561,6 +1716,7 @@ export default function SnippetRecorder({
                   className={`snrec-chip ${done ? "is-done" : ""} ${i === clipIdx ? "is-cur" : ""}`}
                   disabled={phase !== "setup"}
                   onClick={() => setClipIdx(i)}
+                  style={{ borderBottom: `3px solid ${TAKE_COLORS[i % TAKE_COLORS.length]}` }}
                   aria-label={`Clip ${i + 1}${done ? " (grabado, tocá para rehacerlo)" : ""}`}
                 >
                   {done ? "✓" : i + 1}

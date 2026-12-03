@@ -63,7 +63,7 @@
 
 ## Grabarme (videos con el tema)
 - `SnippetRecorder.tsx` + `snippet-recorder.css`: cámara + fragmento del tema (5–60 s, por defecto los 15 s más fuertes) + visualizer → MP4 (H.264/AAC si el navegador puede; si no WebM). Vertical 1080×1920 en celu, horizontal 1920×1080 en compu (botón para cambiar). Frontal/trasera, flash (linterna o luz de pantalla), cuenta regresiva 3/10/off, micrófono opcional, otra toma, descargar y compartir (menú del celu → Instagram › Historia). Todo en el dispositivo.
-- Modos: "De corrido" (una toma) o "Clips" (3–8 tomas, cada una del fragmento entero; cortes en los golpes de 808/claps según el ritmo lento/medio/rápido; al armar se intercalan 1→2→3→1… y cada toma solo se reproduce en sus partes, parada en el cuadro justo antes de su turno).
+- Modos: "De corrido" (una toma) o "Clips" (3–8 tomas, cada una del fragmento entero; cortes en los golpes de 808/claps según el ritmo lento/medio/rápido; orden de tomas al azar (`shuffleAssign`, sin repetir seguidas) con botón Mezclar; cortes arrastrables en la tira con zoom, imantados al golpe más cercano (±0,15 s), botón Auto; al armar cada toma solo se reproduce en sus partes, parada en el cuadro justo antes de su turno).
 - Se abre desde los 3 puntitos del track, el ícono de cámara en la fila (compu) y "Más opciones" del reproductor. `/api/media` = pasamanos (solo logueados, solo nuestros hosts, por partes) si el navegador no puede leer el audio/tapa directo. Permissions-Policy ahora permite cámara y micrófono del propio sitio.
 
 ## Modo TV
