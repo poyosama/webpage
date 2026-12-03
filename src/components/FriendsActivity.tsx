@@ -93,7 +93,7 @@ export default function FriendsActivity({
             return (
               <div key={r.user_id} className={`friend-row ${playing ? "is-live" : ""}`}>
                 <button type="button" className="friend-avatar" onClick={() => handle && onOpenProfile(handle)} title={handle ? `@${handle}` : ""}>
-                  {r.avatar_url ? <img src={r.avatar_url} alt="" /> : <span>{(r.name || handle || "?").charAt(0).toUpperCase()}</span>}
+                  {r.avatar_url ? <img decoding="async" src={r.avatar_url} alt="" /> : <span>{(r.name || handle || "?").charAt(0).toUpperCase()}</span>}
                   {on && <i className="friend-online" aria-label="Conectado" />}
                 </button>
                 <div className="friend-main">
@@ -122,7 +122,7 @@ export default function FriendsActivity({
                       title="Escuchar"
                       onClick={() => r.track_id && onPlay(r.track_id, r.project_id)}
                     >
-                      {r.cover_url && <img src={r.cover_url} alt="" />}
+                      {r.cover_url && <img decoding="async" src={r.cover_url} alt="" />}
                       <span>
                         <b>{r.track_title}</b>
                         <small>

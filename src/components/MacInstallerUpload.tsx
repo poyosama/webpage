@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useProducerExample } from "@/lib/examples";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { type Project, type Track, type ArtistProfile } from "@/lib/mock";
 import { sfx } from "@/lib/sfx";
 import { uploadMediaToSupabase } from "@/lib/supabase";
@@ -23,11 +23,6 @@ export type BatchTrackDraft = {
 };
 
 const PALETTE = ["#e11d48", "#0284c7", "#ca8a04", "#65a30d", "#7e22ce", "#14b8a6", "#ec4899", "#f97316"];
-const KEYS = [
-  "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-  "Cm", "C#m", "Dm", "D#m", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "A#m", "Bm",
-];
-
 export default function MacInstallerUpload({
   meProfile,
   projects,
@@ -52,7 +47,7 @@ export default function MacInstallerUpload({
   const prodExampleOne = useProducerExample(1);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(projects[0]?.id || "");
   const [batchItems, setBatchItems] = useState<BatchTrackDraft[]>([]);
-  const [isUploading, setIsUploading] = useState(false);
+  const [, setIsUploading] = useState(false);
   const [activeVinilitoIdx, setActiveVinilitoIdx] = useState(0);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [installedCount, setInstalledCount] = useState<number | null>(null);

@@ -25,7 +25,6 @@ export interface InviteCodeItem {
   usedAt?: string;
 }
 
-const STORAGE_INVITES_KEY = "board_user_invites_v1";
 const STORAGE_GLOBAL_REGISTRY_KEY = "board_global_invite_registry_v1";
 const PENDING_INVITE_KEY = "board_pending_invite_code";
 const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;

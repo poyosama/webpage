@@ -250,7 +250,7 @@ export default function PerformativePlayer({
         <div className="perf-cinema-backdrop" aria-hidden>
           {activeCanvasClip?.url ? (
             isImageCanvas ? (
-              <img
+              <img decoding="async"
                 src={activeCanvasClip.url}
                 alt=""
                 className="perf-cinema-media"
@@ -271,7 +271,7 @@ export default function PerformativePlayer({
               />
             )
           ) : activeCoverUrl ? (
-            <img
+            <img decoding="async"
               src={activeCoverUrl}
               alt=""
               className="perf-cinema-media is-cover-ambient"

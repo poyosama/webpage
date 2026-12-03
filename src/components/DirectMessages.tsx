@@ -30,7 +30,7 @@ const initial = (p: { name?: string | null; handle?: string | null }) => (p.name
 function Avatar({ p, size = 40 }: { p: DmPerson; size?: number }) {
   return (
     <span className="dm-avatar" style={{ width: size, height: size }}>
-      {p.avatar_url ? <img src={p.avatar_url} alt="" /> : initial(p)}
+      {p.avatar_url ? <img decoding="async" src={p.avatar_url} alt="" /> : initial(p)}
     </span>
   );
 }
@@ -276,7 +276,7 @@ export default function DirectMessages({
 
         {pendingShare && view.kind !== "thread" && (
           <div className="dm-share-banner">
-            {pendingShare.cover && <img src={pendingShare.cover} alt="" />}
+            {pendingShare.cover && <img decoding="async" src={pendingShare.cover} alt="" />}
             <span>
               Mandar <b>{pendingShare.title}</b> a…
             </span>
@@ -394,7 +394,7 @@ export default function DirectMessages({
                     {showWho && <small className="dm-msg-who">{who ? who.name || at(who.handle) : "Alguien"}</small>}
                     {m.track && (
                       <button type="button" className="dm-track" onClick={() => onPlayTrack(m.track!)}>
-                        {m.track.cover ? <img src={m.track.cover} alt="" /> : <span className="dm-track-ph">♪</span>}
+                        {m.track.cover ? <img decoding="async" src={m.track.cover} alt="" /> : <span className="dm-track-ph">♪</span>}
                         <span>
                           <b>{m.track.title}</b>
                           <small>

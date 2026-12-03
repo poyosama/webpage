@@ -169,7 +169,7 @@ export default function NotificationBell({
                     }}
                   >
                     {n.actor_avatar ? (
-                      <img className="notif-avatar" src={n.actor_avatar} alt="" />
+                      <img decoding="async" className="notif-avatar" src={n.actor_avatar} alt="" />
                     ) : (
                       <span className="notif-avatar notif-avatar-ph">{(n.actor_name || n.actor_handle || "?").replace(/^@+/, "").charAt(0).toUpperCase()}</span>
                     )}

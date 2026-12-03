@@ -130,7 +130,7 @@ export default function DiscSpinner3D({
           title={onOpenCover ? "Ver portada" : undefined}
         >
           {coverUrl ? (
-            <img
+            <img decoding="async"
               src={coverUrl}
               alt={project.title}
               className="vinyl-render-cover-img"

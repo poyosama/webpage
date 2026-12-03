@@ -40,7 +40,6 @@ type ImportManifest = {
 };
 const COVER_NAME_RE = /(cover|artwork|art|front|folder|portada|tapa)/i;
 
-export const isAudioName = (n: string) => AUDIO_RE.test(n);
 export const isZipName = (n: string) => /\.zip$/i.test(n);
 
 const MIME_BY_EXT: Record<string, string> = {

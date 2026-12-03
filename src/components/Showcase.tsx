@@ -66,7 +66,7 @@ function PlayerBar({ p }: { p: ReturnType<typeof useMiniPlayer> }) {
   if (!p.now) return null;
   return (
     <div className="sc-player">
-      {p.now.cover ? <img src={p.now.cover} alt="" /> : <span className="sc-ph">♪</span>}
+      {p.now.cover ? <img decoding="async" src={p.now.cover} alt="" /> : <span className="sc-ph">♪</span>}
       <div className="sc-player-meta">
         <b>{p.now.title}</b>
         <small>{p.now.artist}</small>
@@ -178,7 +178,7 @@ export function BoardEmbed() {
               disabled={!r.url}
               onClick={() => r.url && player.play({ id: r.track_id, title: r.title, artist: r.artist, url: r.url, cover: r.cover_url })}
             >
-              {r.cover_url ? <img src={r.cover_url} alt="" /> : <span className="sc-ph">♪</span>}
+              {r.cover_url ? <img decoding="async" src={r.cover_url} alt="" /> : <span className="sc-ph">♪</span>}
               <span>
                 <b>{r.title}</b>
                 <small>{r.artist}</small>

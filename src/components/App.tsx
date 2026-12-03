@@ -5,10 +5,10 @@ import { AnimatePresence, motion, useDragControls, useMotionValue, useTransform,
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import PullToRefresh from "./PullToRefresh";
+import { playClock, usePlayClock } from "@/lib/playClock";
 import {
   DEMO_PROJECTS,
   EMPTY_ME_PROFILE,
-  INITIAL_PRODUCER_DROPS,
   SCENE_ARTISTS,
   STANDBY_PROJECT,
   STANDBY_TRACK,
@@ -39,7 +39,6 @@ import { useDmInbox, type DmPerson, type DmTrack } from "@/lib/dms";
 import type { QueueEntry, RepeatMode } from "./PerformativePlayer";
 import {
   supabase,
-  isSupabaseConfigured,
   fetchUserProjectsFromSupabase,
   fetchCommunityProfilesFromSupabase,
   purgeJaimeMartinezProfile,
@@ -51,7 +50,6 @@ import {
   toggleSavedProjectInSupabase,
   fetchSavedProjectIdsFromSupabase,
   mergePersistedUrls,
-  hasTransientMedia,
   fastCacheGet,
   fastCacheSet,
   resolveTrackAudioUrl,
@@ -125,20 +123,6 @@ const SnippetRecorder = dynamic(() => import("./SnippetRecorder"), { ssr: false 
 
 type ScreenTab = "inicio" | "subir" | "biblioteca" | "perfil" | "crear-proyecto";
 
-const PROJECT_TYPES: ProjectType[] = [
-  "Mixtape",
-  "EP",
-  "LP",
-  "Album",
-  "Single",
-  "Beatpost",
-  "Soundkit",
-  "Drumkit",
-  "Loopkit",
-  "Catálogo de Beats",
-  "WIP",
-];
-
 const PRODUCER_DROP_KINDS: ("Todos" | ProducerDropKind)[] = [
   "Todos",
   "Beatpost",
@@ -181,8 +165,6 @@ function dropDeadBlobs<T extends Project>(list: T[]): T[] {
   }));
 }
 
-const STORAGE_PROJECTS_KEY = "eltablero_real_projects_v1";
-const STORAGE_PROFILE_KEY = "eltablero_real_profile_v1";
 const STORAGE_DROPS_KEY = "eltablero_real_drops_v1";
 
 function GoogleCircleIcon({ size = 20 }: { size?: number }) {
@@ -212,6 +194,42 @@ function DiscIcon({ size = 18 }: { size?: number }) {
       <circle cx="12" cy="12" r="10" />
       <circle cx="12" cy="12" r="3" />
     </svg>
+  );
+}
+
+/** Barra de progreso del mini reproductor: se redibuja sola con el reloj (App no) */
+function MiniScrubber({ onSeek }: { onSeek: (sec: number) => void }) {
+  const clock = usePlayClock();
+  return (
+    <div className="mini-scrubber-track">
+      <div
+        className="mini-scrubber-fill"
+        style={{ width: `${Math.min(100, (clock.currentSec / Math.max(1, clock.durationSec)) * 100)}%` }}
+      />
+      <input
+        type="range"
+        min={0}
+        max={Math.max(1, clock.durationSec)}
+        step={0.2}
+        value={Math.min(clock.durationSec, clock.currentSec)}
+        onChange={(e) => {
+          const sec = Number(e.target.value);
+          playClock.set((prev) => ({ ...prev, currentSec: sec }));
+          onSeek(sec);
+        }}
+        className="mini-scrubber-input"
+        aria-label="Progreso del track"
+      />
+    </div>
+  );
+}
+
+function MiniTime() {
+  const clock = usePlayClock();
+  return (
+    <small className="mini-time-badge">
+      {formatTime(clock.currentSec)} / {formatTime(clock.durationSec)}
+    </small>
   );
 }
 
@@ -365,10 +383,8 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   };
 
   // Mini reproductor slider de progreso en tiempo real (sincronizado con el motor sfx)
-  const [miniPlayback, setMiniPlayback] = useState<{ currentSec: number; durationSec: number }>({
-    currentSec: 0,
-    durationSec: 174,
-  });
+  // (vive en playClock: actualizarlo no redibuja App, solo <MiniScrubber/> y <MiniTime/>)
+  const setMiniPlayback = playClock.set;
 
   // Estado del reproductor persistente + pantalla completa (con funciones completas de Spotify)
   const [currentTrack, setCurrentTrack] = useState<Track>(STANDBY_TRACK);
@@ -457,13 +473,9 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
     return () => clearInterval(id);
   }, [currentTrack.durationSec, isPlaying]);
 
-  // Input temporal para agregar atributos personalizados a un proyecto en Biblioteca
-  const [newAttrInput, setNewAttrInput] = useState<string>("");
 
   // Vista 3D en Mis Proyectos: Vinilos 3D en arco fijo
   const [libraryViewMode, setLibraryViewMode] = useState<"manifold" | "disc-row">("disc-row");
-  // Modo de display en Biblioteca: 1 (default) "inside" (Por defecto) o 2 "side-by-side" (Lado a Lado)
-  const [libraryLayoutMode, setLibraryLayoutMode] = useState<"inside" | "side-by-side">("inside");
   const [insideCubeOpen, setInsideCubeOpen] = useState<boolean>(false);
 
   // Modales: Editar Track, Editar Proyecto, Editar Perfil y Login/Register con Google
@@ -1998,7 +2010,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
             cover: currentTrack.coverUrl || currentProject.coverUrl,
             isPlaying,
             position: sfx.getPlaybackState().currentSec || 0,
-            duration: miniPlayback.durationSec,
+            duration: playClock.get().durationSec,
             volume,
           },
     onCommand: (cmd) => {
@@ -2484,15 +2496,25 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
     const ms = navigator.mediaSession;
-    if (!ms.setPositionState || !(miniPlayback.durationSec > 0)) return;
-    try {
-      ms.setPositionState({
-        duration: miniPlayback.durationSec,
-        playbackRate: 1,
-        position: Math.min(miniPlayback.durationSec, Math.max(0, miniPlayback.currentSec)),
-      });
-    } catch {}
-  }, [miniPlayback.durationSec, Math.floor(miniPlayback.currentSec / 5), currentTrack.id]);
+    if (!ms.setPositionState) return;
+    let lastKey = "";
+    const push = () => {
+      const c = playClock.get();
+      if (!(c.durationSec > 0)) return;
+      const key = `${c.durationSec}:${Math.floor(c.currentSec / 5)}`;
+      if (key === lastKey) return;
+      lastKey = key;
+      try {
+        ms.setPositionState({
+          duration: c.durationSec,
+          playbackRate: 1,
+          position: Math.min(c.durationSec, Math.max(0, c.currentSec)),
+        });
+      } catch {}
+    };
+    push();
+    return playClock.subscribe(push);
+  }, [currentTrack.id]);
 
   // Controles del widget: se (re)registran en cada track, porque iOS los asocia al audio que suena
   useEffect(() => {
@@ -2647,28 +2669,6 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
         return updated;
       })
     );
-  };
-
-  const handleAddAttribute = (projectId: string, rawAttr: string) => {
-    const clean = rawAttr.trim();
-    if (!clean) return;
-    const target = projects.find((p) => p.id === projectId);
-    if (!target) return;
-    const existing = target.attributes || [target.zone, target.year];
-    if (existing.includes(clean)) return;
-    updateProjectMeta(projectId, { attributes: [...existing, clean] });
-    setNewAttrInput("");
-    sfx.tap();
-  };
-
-  const handleRemoveAttribute = (projectId: string, attrToRemove: string) => {
-    const target = projects.find((p) => p.id === projectId);
-    if (!target) return;
-    const existing = target.attributes || [target.zone, target.year];
-    updateProjectMeta(projectId, {
-      attributes: existing.filter((a) => a !== attrToRemove),
-    });
-    sfx.tap();
   };
 
   const handleAddTrackToProject = async (
@@ -3449,7 +3449,6 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   const invitingProject: Project | null = invitingProjectId
     ? allAccessibleProjects.find((p) => p.id === invitingProjectId) || null
     : null;
-  const projectTypeByCount = (n: number): ProjectType => (n <= 1 ? "Single" : n <= 6 ? "EP" : "LP");
 
   // Artistas en board.: ÚNICAMENTE las personas reales que se van logueando / registrando (excluyendo a Jaime Martinez)
   const loggedInArtists = communityArtists.filter((ca) => {
@@ -3483,9 +3482,6 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
         : (y.artist.createdAt || "").localeCompare(x.artist.createdAt || "")
     );
   const savedProjectsList = allAccessibleProjects.filter((p) => savedProjectIds.includes(p.id));
-  const activeAttributes = activeProject
-    ? activeProject.attributes || [activeProject.zone, activeProject.year]
-    : [];
   const filteredProducerDrops =
     producerFilter === "Todos"
       ? producerDrops
@@ -4037,7 +4033,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
             {googleConnected ? (
               <>
                 {meProfile.avatarUrl ? (
-                  <img
+                  <img decoding="async"
                     src={meProfile.avatarUrl}
                     alt={meProfile.name}
                     style={{ width: 17, height: 17, borderRadius: "50%", objectFit: "cover" }}
@@ -4163,7 +4159,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           openBoardProject(p);
                         }}
                       >
-                        <img
+                        <img decoding="async"
                           src="/covers/la-plaga.png"
                           alt="LA PLAGA"
                           className="collage-cover-thumb"
@@ -4183,7 +4179,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           openBoardProject(p);
                         }}
                       >
-                        <img
+                        <img decoding="async"
                           src="/covers/blablabla.png"
                           alt="blablabla"
                           className="collage-cover-thumb"
@@ -4207,7 +4203,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           openBoardProject(p);
                         }}
                       >
-                        <img
+                        <img decoding="async"
                           src="/covers/perdon-la-demora.png"
                           alt="PERDÓN LA DEMORA"
                           className="collage-cover-thumb"
@@ -4228,7 +4224,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         onMouseEnter={() => sfx.hover()}
                         onClick={() => openRealBoardProject("ee40119d-ecc4-4cf2-908d-8997dbac82ff", "heyimloudd")}
                       >
-                        <img
+                        <img decoding="async"
                           src="https://txhrbfgejcwmmurriccw.supabase.co/storage/v1/object/public/el-tablero-media/covers/1794789101654-a6fzj3.png"
                           alt="jajajaqlacreo"
                           className="collage-cover-thumb"
@@ -4252,7 +4248,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           openBoardProject(p);
                         }}
                       >
-                        <img
+                        <img decoding="async"
                           src="/covers/chickennugget.png"
                           alt="chickenNugget"
                           className="collage-cover-thumb"
@@ -4272,7 +4268,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           openBoardProject(p);
                         }}
                       >
-                        <img
+                        <img decoding="async"
                           src="/covers/esto-es-estar-en-sonido.png"
                           alt="ESTO ES ESTAR EN SONIDO"
                           className="collage-cover-thumb"
@@ -4295,7 +4291,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           openBoardProject(p);
                         }}
                       >
-                        <img
+                        <img decoding="async"
                           src="/covers/ma7ias.png"
                           alt="#MA7IAS"
                           className="collage-cover-thumb"
@@ -4315,7 +4311,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           openBoardProject(p);
                         }}
                       >
-                        <img
+                        <img decoding="async"
                           src="/covers/love2hate.png"
                           alt="Love2Hate"
                           className="collage-cover-thumb"
@@ -4335,7 +4331,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           openBoardProject(p);
                         }}
                       >
-                        <img
+                        <img decoding="async"
                           src="/covers/el-de-la-x.png"
                           alt="EL DE LA X"
                           className="collage-cover-thumb"
@@ -4611,7 +4607,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                   </div>
                   <div className="artist-directory-list">
                     {sortedArtists.length > 0 ? (
-                      sortedArtists.map(({ artist: a, owned, trackCount }) => (
+                      sortedArtists.map(({ artist: a, trackCount }) => (
                         <div
                           key={a.id}
                           className="artist-dir-item"
@@ -4626,7 +4622,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         >
                           <div className="artist-dir-avatar" style={{ background: a.color, overflow: "hidden" }}>
                             {a.avatarUrl ? (
-                              <img
+                              <img decoding="async"
                                 src={a.avatarUrl}
                                 alt={a.name}
                                 style={{ width: "100%", height: "100%", objectFit: "cover" }}
@@ -4859,7 +4855,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                               setInsideCubeOpen(true);
                             }}
                           >
-                            <img
+                            <img decoding="async"
                               src={sp.coverUrl || "/covers/perdon-la-demora.png"}
                               alt={sp.title}
                               className="saved-card-thumb"
@@ -4922,13 +4918,9 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                 </div>
               ) : (
                 <div
-                  className={
-                    libraryLayoutMode === "side-by-side" && activeProject
-                      ? "library-side-by-side-grid"
-                      : "library-inside-stack"
-                  }
+                  className="library-inside-stack"
                   onPointerMove={(e) => {
-                    if (libraryLayoutMode !== "inside" || !insideCubeOpen) return;
+                    if (!insideCubeOpen) return;
                     if (e.clientX > 110) {
                       hasEnteredInspectorRef.current = true;
                     } else if (hasEnteredInspectorRef.current && e.clientX <= 12) {
@@ -4940,7 +4932,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                 >
                   {/* Escena 3D de Mis Proyectos (se muestra siempre en Lado a Lado, o cuando estás afuera del cubo en modo Por defecto) */}
                   {/* "+" de la Biblioteca: las mismas opciones que en el perfil */}
-                  {(libraryLayoutMode === "side-by-side" || !insideCubeOpen || !activeProject) && !isGuest && (
+                  {(!insideCubeOpen || !activeProject) && !isGuest && (
                     <div className="pf-menu-wrap library-add-wrap">
                       <button
                         type="button"
@@ -4979,7 +4971,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                       )}
                     </div>
                   )}
-                  {(libraryLayoutMode === "side-by-side" || !insideCubeOpen || !activeProject) && (
+                  {(!insideCubeOpen || !activeProject) && (
                     <ManifoldLibrary3D
                       folders={projectFolders}
                       folderOf={folderOf}
@@ -4997,20 +4989,14 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                       viewMode={libraryViewMode}
                       onChangeViewMode={(m) => setLibraryViewMode(m)}
                       onSelectProject={(proj) => setSelectedProjectId(proj.id)}
-                      onDiveIntoProject={
-                        libraryLayoutMode === "inside"
-                          ? (proj) => {
-                              setSelectedProjectId(proj.id);
-                              setInsideCubeOpen(true);
-                            }
-                          : undefined
-                      }
+                      onDiveIntoProject={(proj) => {
+                        setSelectedProjectId(proj.id);
+                        setInsideCubeOpen(true);
+                      }}
                       onOpenCreateProject={() => navigate("crear-proyecto")}
                       onDeleteProject={handleDeleteProject}
                       onUploadProjectVideo={handleUploadProjectVideo}
-                      onRemoveProjectVideo={handleRemoveProjectVideo}
                       onUploadProjectTrack={handleUploadProjectTrack}
-                      onUpdateProjectCover={handleUpdateProjectCover}
                       dropTargetProjectId={dropTargetProjectId}
                       transferAnimation={
                         transferAnimation?.active
@@ -5024,7 +5010,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                   )}
 
                 {/* Capa ergonómica para volver haciendo click en cualquier costado vacío o llevando el mouse al borde izquierdo */}
-                {activeProject && libraryLayoutMode === "inside" && insideCubeOpen && (
+                {activeProject && insideCubeOpen && (
                   <>
                     <div
                       className="inspector-outside-dismiss-layer"
@@ -5041,17 +5027,15 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         sfx.close();
                         setInsideCubeOpen(false);
                       }}
-                    >
-                      <span className="edge-back-pill">‹ Volver</span>
-                    </button>
+                    />
                   </>
                 )}
 
                 {/* Interior del Proyecto / Inspector con Spinner 3D (se muestra al entrar al cubo en Modo Por defecto, o al lado en Modo 2) */}
-                {activeProject && (libraryLayoutMode === "side-by-side" || insideCubeOpen) && (
+                {activeProject && insideCubeOpen && (
                   <MobileSheetPortal>
                   <motion.section
-                    key={`inspector-${libraryLayoutMode}-${activeProject.id}`}
+                    key={`inspector-inside-${activeProject.id}`}
                     className={`project-inspector-sheet ${activeProject?.id === LIKED_PROJECT_ID ? "is-liked-playlist" : ""}`}
                     onClick={(e) => e.stopPropagation()}
                     onTouchStart={(e) => {
@@ -5059,7 +5043,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                       if (t) inspectorTouchStartRef.current = { x: t.clientX, y: t.clientY };
                     }}
                     onTouchEnd={(e) => {
-                      if (libraryLayoutMode !== "inside" || !insideCubeOpen) return;
+                      if (!insideCubeOpen) return;
                       const start = inspectorTouchStartRef.current;
                       const end = e.changedTouches[0];
                       inspectorTouchStartRef.current = null;
@@ -5071,11 +5055,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         setInsideCubeOpen(false);
                       }
                     }}
-                    initial={
-                      libraryLayoutMode === "inside"
-                        ? { opacity: 0, scale: 0.96, y: 12 }
-                        : { opacity: 1, scale: 1, y: 0 }
-                    }
+                    initial={{ opacity: 0, scale: 0.96, y: 12 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
                   >
@@ -5849,12 +5829,12 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           /\.(gif|png|jpe?g|webp|avif)(\?|$)/i.test(activeProject.videos[0].url) ||
                           /\.(gif|png|jpe?g|webp|avif)$/i.test(activeProject.videos[0].label) ? (
                             <>
-                              <img
+                              <img decoding="async"
                                 src={activeProject.videos[0].url}
                                 alt=""
                                 className="canvas-backdrop-ambient"
                               />
-                              <img
+                              <img decoding="async"
                                 src={activeProject.videos[0].url}
                                 alt={activeProject.videos[0].label}
                                 className="canvas-backdrop-media"
@@ -5938,20 +5918,18 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           <div className="inspector-project-head">
                             <div className="inspector-top-badges-row">
                               <div className="inspector-top-badges-left">
-                                {libraryLayoutMode === "inside" && (
-                                  <button
-                                    type="button"
-                                    className="compact-back-pill-btn"
-                                    onClick={() => {
-                                      sfx.close();
-                                      setInsideCubeOpen(false);
-                                    }}
-                                    aria-label="Volver a Mis proyectos"
-                                  >
-                                    <span className="back-arrow-icon">←</span>
-                                    <span>Volver</span>
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  className="compact-back-pill-btn"
+                                  onClick={() => {
+                                    sfx.close();
+                                    setInsideCubeOpen(false);
+                                  }}
+                                  aria-label="Volver a Mis proyectos"
+                                >
+                                  <span className="back-arrow-icon">←</span>
+                                  <span>Volver</span>
+                                </button>
                                 <div className="project-editable-meta-bar">
                                   <div className="meta-pill-static">
                                     <b>{activeProject.type}</b>
@@ -6401,7 +6379,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                   <span className="inspector-track-num">{idx + 1}</span>
                                   <div className="track-row-art-wrap">
                                     {art ? (
-                                      <img
+                                      <img decoding="async"
                                         src={art}
                                         alt={t.title}
                                         className="track-row-img-thumb"
@@ -6630,7 +6608,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                     title="Tocá para cambiar tu foto de perfil"
                   >
                     {meProfile.avatarUrl ? (
-                      <img
+                      <img decoding="async"
                         src={meProfile.avatarUrl}
                         alt={meProfile.name}
                         style={{ width: "100%", height: "100%", objectFit: "cover" }}
@@ -6945,29 +6923,12 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
               }}
             >
               {/* Barra superior de progreso interactiva (Scrubber) */}
-              <div className="mini-scrubber-track">
-                <div
-                  className="mini-scrubber-fill"
-                  style={{
-                    width: `${Math.min(100, (miniPlayback.currentSec / Math.max(1, miniPlayback.durationSec)) * 100)}%`,
-                  }}
-                />
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(1, miniPlayback.durationSec)}
-                  step={0.2}
-                  value={Math.min(miniPlayback.durationSec, miniPlayback.currentSec)}
-                  onChange={(e) => {
-                    const sec = Number(e.target.value);
-                    setMiniPlayback((prev) => ({ ...prev, currentSec: sec }));
-                    if (remoteCtlRef.current.controlling) remoteCtlRef.current.send({ action: "seek", sec });
-                    else sfx.seek(sec);
-                  }}
-                  className="mini-scrubber-input"
-                  aria-label="Progreso del track"
-                />
-              </div>
+              <MiniScrubber
+                onSeek={(sec) => {
+                  if (remoteCtlRef.current.controlling) remoteCtlRef.current.send({ action: "seek", sec });
+                  else sfx.seek(sec);
+                }}
+              />
 
               {/* Columna Izquierda: Portada + Nombre del Track y Artista */}
               <div
@@ -6984,7 +6945,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                   }}
                 >
                   {currentProject?.coverUrl ? (
-                    <img
+                    <img decoding="async"
                       src={currentProject.coverUrl}
                       alt={currentTrack.title}
                       style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }}
@@ -7009,9 +6970,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         {currentTrack.artist}
                         {currentTrack.prod ? ` · prod. ${currentTrack.prod}` : ""}
                       </span>
-                      <small className="mini-time-badge">
-                        {formatTime(miniPlayback.currentSec)} / {formatTime(miniPlayback.durationSec)}
-                      </small>
+                      <MiniTime />
                     </div>
                   )}
                 </div>
@@ -7440,7 +7399,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                     <div className="move-sheet-grabber" aria-hidden />
                     <div className="guest-artist-head">
                       <div className="guest-artist-avatar" style={{ background: a.color }}>
-                        {a.avatarUrl ? <img src={a.avatarUrl} alt={a.name} /> : a.name.charAt(0).toUpperCase()}
+                        {a.avatarUrl ? <img decoding="async" src={a.avatarUrl} alt={a.name} /> : a.name.charAt(0).toUpperCase()}
                       </div>
                       <div>
                         <span className="mono-tag">{[a.role, a.zone].filter(Boolean).join(" · ") || "ARTISTA"}</span>
@@ -7724,7 +7683,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                     </button>
                     <header className="artist-page-head">
                       <div className="artist-page-avatar" style={{ background: a.color }}>
-                        {a.avatarUrl ? <img src={a.avatarUrl} alt={a.name} /> : a.name.charAt(0).toUpperCase()}
+                        {a.avatarUrl ? <img decoding="async" src={a.avatarUrl} alt={a.name} /> : a.name.charAt(0).toUpperCase()}
                       </div>
                       <div className="artist-page-copy">
                         <span className="mono-tag">{[a.role, a.zone].filter(Boolean).join(" · ") || "ARTISTA"}</span>
@@ -7969,7 +7928,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           }}
                         >
                           <span className="collab-avatar">
-                            {p.avatarUrl ? <img src={p.avatarUrl} alt="" /> : (p.name || p.handle).charAt(0).toUpperCase()}
+                            {p.avatarUrl ? <img decoding="async" src={p.avatarUrl} alt="" /> : (p.name || p.handle).charAt(0).toUpperCase()}
                           </span>
                           <span className="collab-name">
                             <b>{p.name}</b> <em>{p.handle}</em>
@@ -7997,7 +7956,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         <li key={p.userId}>
                           <span className="friend-req-person">
                             <span className="collab-avatar">
-                              {p.avatarUrl ? <img src={p.avatarUrl} alt="" /> : (p.name || p.handle).charAt(0).toUpperCase()}
+                              {p.avatarUrl ? <img decoding="async" src={p.avatarUrl} alt="" /> : (p.name || p.handle).charAt(0).toUpperCase()}
                             </span>
                             <span className="collab-name">
                               <b>{p.name}</b> <em>{p.handle}</em>
@@ -8043,7 +8002,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                 }
               >
                 {coverLightbox.url ? (
-                  <img src={coverLightbox.url} alt={coverLightbox.title} />
+                  <img decoding="async" src={coverLightbox.url} alt={coverLightbox.title} />
                 ) : (
                   <strong>{coverLightbox.title}</strong>
                 )}
@@ -8235,7 +8194,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
           <div className="forcefield-aura-ring" />
           <div className="forcefield-card">
             <div className="forcefield-thumb">
-              <img
+              <img decoding="async"
                 src={
                   draggedTrack.track.coverUrl ||
                   activeProject?.coverUrl ||
@@ -8579,7 +8538,7 @@ function EditProjectModal({
             <span>ARTWORK</span>
             <div style={{ display: "flex", gap: 14, alignItems: "center", marginTop: 6 }}>
               {coverUrl ? (
-                <img
+                <img decoding="async"
                   src={coverUrl}
                   alt={title}
                   style={{ width: 64, height: 64, borderRadius: 8, objectFit: "cover", border: "1px solid rgba(255,255,255,0.2)" }}
@@ -8761,7 +8720,7 @@ function EditProfileModal({
                 }}
               >
                 {avatarUrl ? (
-                  <img
+                  <img decoding="async"
                     src={avatarUrl}
                     alt={name}
                     style={{ width: "100%", height: "100%", objectFit: "cover" }}
@@ -8941,7 +8900,7 @@ function GoogleAuthModal({
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteText, setDeleteText] = useState("");
-  const [email, setEmail] = useState(profile.email || "");
+  const [email] = useState(profile.email || "");
   const [name, setName] = useState(profile.name);
   const [handle, setHandle] = useState(profile.handle);
   const [loading, setLoading] = useState(false);
@@ -9484,7 +9443,7 @@ function InviteProjectModal({
 
         <div className="invite-project-summary">
           {project.coverUrl ? (
-            <img src={project.coverUrl} alt={project.title} className="invite-project-cover" />
+            <img decoding="async" src={project.coverUrl} alt={project.title} className="invite-project-cover" />
           ) : (
             <div className="invite-project-cover fallback">
               <DiscIcon size={26} />
@@ -9554,7 +9513,7 @@ function InviteProjectModal({
                 {collabs.map((c) => (
                   <li key={c.userId}>
                     <span className="collab-avatar">
-                      {c.avatarUrl ? <img src={c.avatarUrl} alt="" /> : (c.name || c.handle).charAt(0).toUpperCase()}
+                      {c.avatarUrl ? <img decoding="async" src={c.avatarUrl} alt="" /> : (c.name || c.handle).charAt(0).toUpperCase()}
                     </span>
                     <span className="collab-name">
                       <b>{c.name}</b> <em>{c.handle}</em>

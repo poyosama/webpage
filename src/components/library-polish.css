@@ -1,7 +1,4 @@
 /* Pulido y Estilos de Biblioteca (El Tablero) */
-.disc-spinner-stage canvas {
-  image-rendering: auto;
-}
 
 /* ==================== 1. CANVA DE FONDO EN BIBLIOTECA (100% NÍTIDO, CERO SMUDGE) ==================== */
 .library-canva-backdrop {
@@ -166,11 +163,6 @@
 .manifold-3d-wrapper.has-library-canva .library-mode-btn.active {
   background: #ffffff !important;
   color: #09090b !important;
-}
-
-.library-mode-icon {
-  font-size: 0.86rem;
-  line-height: 1;
 }
 
 /* ==================== 3. CATÁLOGO DE TAPAS CUADRADAS ESTILO [UNTITLED] ==================== */
@@ -399,9 +391,6 @@
 }
 
 /* ==================== 5. MODO COMPACTO (PERFIL & SHOWCASE SIN CORTE VERTICAL) ==================== */
-.manifold-3d-wrapper.is-compact .manifold-stage-overlay-top {
-  padding: 8px 18px 6px !important;
-}
 
 .manifold-3d-wrapper.is-compact .vinyl-fan-arc-viewport {
   height: clamp(330px, 39vh, 380px) !important;

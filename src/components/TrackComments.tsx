@@ -147,7 +147,7 @@ export default function TrackComments({
               return (
                 <li key={c.id}>
                   {c.avatarUrl ? (
-                    <img className="tc-avatar" src={c.avatarUrl} alt="" />
+                    <img decoding="async" className="tc-avatar" src={c.avatarUrl} alt="" />
                   ) : (
                     <span className="tc-avatar tc-avatar-ph">{who.replace(/^@/, "").charAt(0).toUpperCase()}</span>
                   )}

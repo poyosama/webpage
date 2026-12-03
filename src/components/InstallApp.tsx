@@ -142,7 +142,7 @@ export function InstallAppButton({ className = "", label = "Instalar aplicación
         <div className="install-sheet-backdrop" onClick={() => setHelp(false)}>
           <div className="install-sheet" role="dialog" aria-label="Cómo instalar El tablero" onClick={(e) => e.stopPropagation()}>
             <div className="install-sheet-head">
-              <img src="/icon-192.png" alt="" />
+              <img decoding="async" src="/icon-192.png" alt="" />
               <div>
                 <b>Instalá El tablero</b>
                 <small>Queda como app, con su ícono, y abre al toque.</small>
@@ -177,7 +177,7 @@ export function InstallAppCard({ dismissible = true }: { dismissible?: boolean }
   const isPhone = st.plat !== "desktop";
   return (
     <div className="install-app-card">
-      <img src="/icon-192.png" alt="" className="install-app-icon" />
+      <img decoding="async" src="/icon-192.png" alt="" className="install-app-icon" />
       <div className="install-app-text">
         <b>{isPhone ? "Tené El tablero en tu inicio" : "Instalá El tablero en tu compu"}</b>
         <small>{isPhone ? "Como una app: con su ícono, pantalla completa y abre al toque." : "Como un programa más: con su ícono y en su propia ventana."}</small>

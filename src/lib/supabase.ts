@@ -1227,64 +1227,6 @@ export function hasTransientMedia(p: Project): boolean {
   );
 }
 
-// ==================== DB: ACTUALIZAR PORTADA DE UN PROYECTO ====================
-export async function updateProjectCoverInSupabase(projectId: string, coverUrl: string): Promise<boolean> {
-  try {
-    const persistent = await ensurePersistentUrl(coverUrl, "covers");
-    if (!persistent) return false;
-    const { error } = await supabase
-      .from("projects")
-      .update({ cover_url: persistent, updated_at: new Date().toISOString() })
-      .eq("id", toDbId(projectId));
-    return !error;
-  } catch (err) {
-    console.warn("Fallo updateProjectCoverInSupabase:", err);
-    return false;
-  }
-}
-
-// ==================== DB: GUARDAR O ACTUALIZAR TRACK INDIVIDUAL ====================
-export async function saveTrackToSupabase(projectId: string, track: Track, orderIndex: number = 0): Promise<boolean> {
-  try {
-    const cache = new Map<string, string | null>();
-    const audio = await ensurePersistentUrl(track.customAudioUrl, "tracks", cache);
-    const cover = await ensurePersistentUrl(track.coverUrl, "covers", cache);
-    const { error } = await supabase.from("tracks").upsert(
-      {
-        id: toDbId(track.id),
-        project_id: toDbId(projectId),
-        title: track.title,
-        artist: track.artist,
-        feat: track.feat || null,
-        prod: track.prod || null,
-        bpm: int(track.bpm, 140),
-        musical_key: track.key,
-        duration: track.duration,
-        duration_sec: int(track.durationSec, 150),
-        version: int(track.version, 1),
-        note: track.note || null,
-        glyph: track.glyph,
-        c1: track.c1 || "#ffffff",
-        c2: track.c2 || "#888888",
-        accent: track.accent || "#ffffff",
-        audio_freq: int(track.audioFreq, 80),
-        audio_url: audio,
-        cover_url: cover,
-        order_index: orderIndex,
-      },
-      { onConflict: "id" }
-    );
-    if (error) {
-      console.warn("Error guardando track en Supabase:", error.message);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.warn("Fallo saveTrackToSupabase:", err);
-    return false;
-  }
-}
-
 // ==================== DB: ELIMINAR TRACK ====================
 export async function deleteTrackFromSupabase(trackId: string): Promise<boolean> {
   try {

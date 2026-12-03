@@ -470,7 +470,6 @@
   :root body .untitled-catalog-card:hover,
   :root body .untitled-catalog-card:active,
   :root body .board-tile:hover,
-  :root body .strip-album-thumb:hover,
   :root body .filmstrip-thumb:hover,
   :root body .apple-btn:hover,
   :root body .untitled-mobile-play-btn:hover,
@@ -1536,7 +1535,6 @@ html:root body .inspector-bottom-add-tracks-btn.is-minimal:hover .add-plus-circl
 html:root body .inspector-bottom-add-tracks-btn.is-busy .add-plus-circle { animation: tbBreath 1.2s ease-in-out infinite; }
 
 /* Volver haciendo click afuera sigue andando, pero sin carteles */
-html:root body .edge-back-pill { display: none !important; }
 
 /* Portada clickeable + vista en grande */
 .vinyl-render-sleeve.is-zoomable { cursor: zoom-in; }
@@ -2333,7 +2331,7 @@ html:root body .perf-player.has-cinema-canvas .perf-kicker {
 @keyframes ptr-spin { to { transform: rotate(360deg); } }
 
 /* "+" de la Biblioteca (arriba a la derecha, en la misma fila que el selector rueda/tapas) */
-.library-inside-stack, .library-side-by-side-grid { position: relative; }
+.library-inside-stack { position: relative; }
 .library-add-wrap { position: absolute !important; top: 14px; right: 18px; z-index: 40; }
 .library-add-wrap .pf-menu { right: 0; left: auto; top: calc(100% + 8px); }
 @media (max-width: 720px) {
@@ -2556,25 +2554,9 @@ html:root body .strip-top-meta span.board-countdown { color: var(--ink-muted) !i
 .track-board { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px 8px 8px; position: relative; z-index: 1; }
 .track-board.is-loading, .track-board.is-empty { min-height: 220px; justify-content: center; color: var(--ink-muted); font: 500 .8rem var(--font-mono), monospace; }
 .track-board-item { position: relative; }
-.track-board-rank { font: 600 .62rem var(--font-mono), monospace; color: var(--ink-muted); align-self: flex-start; margin-right: 2px; }
 .track-board-ph { display: inline-grid; place-items: center; background: var(--surface-secondary); color: var(--ink-muted); }
-html:root body .track-board-line.is-t1 .roster-word { font-size: clamp(2.6rem, 6.4vw, 5.2rem) !important; }
-html:root body .track-board-line.is-t1 .collage-cover-thumb { width: 64px; height: 64px; border-radius: 14px; }
-html:root body .track-board-line.is-t1 .track-board-rank { font-size: .9rem; color: var(--ink); }
-html:root body .track-board-line.is-t2 .roster-word { font-size: clamp(2rem, 4.6vw, 3.6rem) !important; }
-html:root body .track-board-line.is-t2 .collage-cover-thumb { width: 48px; height: 48px; }
-html:root body .track-board-line.is-t3 .roster-word { font-size: clamp(1.6rem, 3.4vw, 2.7rem) !important; }
-html:root body .track-board-line.is-t4 .roster-word { font-size: clamp(1.35rem, 2.6vw, 2.1rem) !important; }
-html:root body .track-board-line.is-t5 .roster-word { font-size: clamp(1.15rem, 2vw, 1.6rem) !important; }
-html:root body .track-board-line.is-t6 .roster-word { font-size: clamp(1rem, 1.6vw, 1.25rem) !important; }
-html:root body .track-board-line.is-t5 .collage-cover-thumb, html:root body .track-board-line.is-t6 .collage-cover-thumb { width: 28px; height: 28px; border-radius: 7px; }
 .track-board-item.is-playing .inline-swatch { box-shadow: 0 0 0 3px rgba(74, 222, 128, .55); }
 @media (max-width: 720px) {
-  html:root body .track-board-line.is-t1 .roster-word { font-size: clamp(2rem, 11vw, 3rem) !important; }
-  html:root body .track-board-line.is-t2 .roster-word { font-size: clamp(1.6rem, 8vw, 2.2rem) !important; }
-  html:root body .track-board-line.is-t3 .roster-word { font-size: clamp(1.35rem, 6.6vw, 1.8rem) !important; }
-  html:root body .track-board-line.is-t4 .roster-word, html:root body .track-board-line.is-t5 .roster-word { font-size: 1.2rem !important; }
-  html:root body .track-board-line.is-t6 .roster-word { font-size: 1rem !important; }
   .board-countdown { font-size: .62rem; }
 }
 .plays-chip { font-variant-numeric: tabular-nums; }
@@ -2595,20 +2577,9 @@ html:root body .track-board-line.is-t5 .collage-cover-thumb, html:root body .tra
 /* Tablero de canciones en el celu: todo entra en pantalla, los títulos largos bajan de línea */
 @media (max-width: 720px) {
   .track-board { gap: 10px; padding: 14px 2px 6px; }
-  html:root body .track-board-line { gap: 8px 10px !important; max-width: 100%; }
   html:root body .track-board-item { max-width: 100%; min-width: 0; align-items: center; gap: 6px; }
   html:root body .track-board-item .roster-word { min-width: 0; max-width: 100%; letter-spacing: -0.04em; }
   html:root body .track-board-item .inline-swatch { white-space: normal; overflow-wrap: anywhere; line-height: 1.02; text-align: left; }
-  html:root body .track-board-line.is-t1 .roster-word { font-size: clamp(1.9rem, 9.6vw, 2.6rem) !important; }
-  html:root body .track-board-line.is-t1 .collage-cover-thumb { width: 46px; height: 46px; border-radius: 12px; }
-  html:root body .track-board-line.is-t2 .roster-word { font-size: clamp(1.5rem, 7.4vw, 2rem) !important; }
-  html:root body .track-board-line.is-t2 .collage-cover-thumb { width: 38px; height: 38px; }
-  html:root body .track-board-line.is-t3 .roster-word { font-size: clamp(1.3rem, 6.2vw, 1.65rem) !important; }
-  html:root body .track-board-line.is-t4 .roster-word { font-size: 1.2rem !important; }
-  html:root body .track-board-line.is-t5 .roster-word { font-size: 1.05rem !important; }
-  html:root body .track-board-line.is-t6 .roster-word { font-size: .95rem !important; }
-  html:root body .track-board-line.is-t3 .collage-cover-thumb, html:root body .track-board-line.is-t4 .collage-cover-thumb { width: 32px; height: 32px; border-radius: 8px; }
-  .track-board-rank { font-size: .58rem; }
   .track-board-item.is-playing .inline-swatch { box-shadow: 0 0 0 2px rgba(74, 222, 128, .7); }
 }
 

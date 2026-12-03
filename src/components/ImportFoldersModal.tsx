@@ -294,7 +294,7 @@ export default function ImportFoldersModal({
                                   })
                                 }
                               />
-                              {p.cover ? <img src={p.cover} alt="" /> : <span className="imp-ut-ph">♪</span>}
+                              {p.cover ? <img decoding="async" src={p.cover} alt="" /> : <span className="imp-ut-ph">♪</span>}
                               <span className="imp-ut-title">{p.title}</span>
                               <span className="imp-ut-tag">
                                 {p.own ? "tuyo" : p.collab ? `colaborás · @${p.username}` : `de @${p.username}`}
@@ -383,7 +383,7 @@ export default function ImportFoldersModal({
                 {drafts.map((d) => (
                   <li key={d.key} className={d.include ? "" : "is-off"}>
                     <div className="imp-cover">
-                      {d.coverPreview ? <img src={d.coverPreview} alt="" /> : <span>♪</span>}
+                      {d.coverPreview ? <img decoding="async" src={d.coverPreview} alt="" /> : <span>♪</span>}
                     </div>
                     <div className="imp-info">
                       <input

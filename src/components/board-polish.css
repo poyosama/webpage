@@ -53,34 +53,6 @@ textarea,
 }
 
 /* Switch de layout de la Biblioteca (solo iconos) */
-.layout-switch {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
-.layout-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 28px;
-  border-radius: 9px;
-  border: 0;
-  background: transparent;
-  color: var(--ink-secondary);
-  cursor: pointer;
-  transition: background 0.16s, color 0.16s;
-}
-.layout-icon-btn:hover {
-  color: var(--ink);
-}
-.layout-icon-btn.active {
-  background: var(--ink);
-  color: var(--bg);
-}
 
 /* Inicio: collage dinámico alineado con cada proyecto */
 .collage-item {
@@ -97,13 +69,6 @@ textarea,
 .collage-cover-thumb {
   width: 44px;
   height: 44px;
-}
-.collage-cover-fallback {
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-weight: 700;
-  font-size: 1rem;
 }
 .collage-line {
   gap: 14px 28px;
@@ -170,10 +135,6 @@ textarea,
   justify-content: center !important;
   width: 100% !important;
   box-sizing: border-box !important;
-}
-
-.cube-interior-back-bar {
-  display: none !important;
 }
 
 .inspector-unified-stage {
@@ -982,37 +943,6 @@ textarea,
   cursor: pointer;
 }
 
-.edge-back-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 13px;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  background: rgba(17, 17, 20, 0.86);
-  color: #ffffff;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
-  opacity: 0;
-  transform: translateX(-10px);
-  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
-}
-
-[data-theme="dark"] .edge-back-pill {
-  background: rgba(255, 255, 255, 0.92);
-  color: #09090b;
-}
-
-.inspector-left-edge-sensor:hover .edge-back-pill,
-.inspector-outside-dismiss-layer:hover + .inspector-left-edge-sensor .edge-back-pill {
-  opacity: 1;
-  transform: translateX(4px);
-}
-
 @media (max-width: 820px) {
   .inspector-left-edge-sensor {
     display: none;
@@ -1102,24 +1032,6 @@ textarea,
   flex-shrink: 0 !important;
 }
 
-.inspector-bottom-add-tracks-btn .add-tracks-copy {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 1px !important;
-  text-align: left !important;
-}
-
-.inspector-bottom-add-tracks-btn .add-tracks-copy b {
-  font-size: 0.78rem !important;
-  font-weight: 650 !important;
-  color: var(--ink) !important;
-}
-
-.inspector-bottom-add-tracks-btn .add-tracks-copy small {
-  font-size: 0.68rem !important;
-  color: var(--ink-secondary) !important;
-}
-
 /* Optimización extra para pantallas de laptop o viewport vertical compacto (<= 840px) */
 @media (min-width: 821px) and (max-height: 840px) {
   .project-inspector-sheet {
@@ -1147,76 +1059,6 @@ textarea,
 }
 
 /* ==================== CONTRASTE Y LEGIBILIDAD EN MIS PROYECTOS / BIBLIOTECA ==================== */
-:root[data-theme="dark"] .manifold-stage-overlay-top {
-  background: rgba(18, 18, 24, 0.96);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-}
-
-:root[data-theme="dark"] .manifold-stage-overlay-top .mono-tag {
-  color: #d4d4d8;
-  font-weight: 700;
-}
-
-:root[data-theme="dark"] .manifold-stage-overlay-top h3 {
-  color: #ffffff;
-  font-weight: 700;
-}
-
-:root[data-theme="dark"] .quick-proj-pill-group {
-  background: #202028;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: #ffffff;
-}
-
-:root[data-theme="dark"] .quick-proj-pill-group .quick-proj-pill {
-  color: #f4f4f5 !important;
-}
-
-:root[data-theme="dark"] .quick-proj-pill-group .quick-proj-pill b {
-  color: #ffffff !important;
-}
-
-:root[data-theme="dark"] .quick-proj-pill-group .quick-proj-pill small {
-  background: rgba(255, 255, 255, 0.14);
-  color: #e4e4e7;
-}
-
-:root[data-theme="dark"] .quick-proj-pill-group .pill-trash-btn {
-  color: #d4d4d8;
-  opacity: 0.85;
-}
-
-:root[data-theme="dark"] .quick-proj-pill-group.on {
-  background: #ffffff;
-  border-color: #ffffff;
-  color: #09090b;
-}
-
-:root[data-theme="dark"] .quick-proj-pill-group.on .quick-proj-pill,
-:root[data-theme="dark"] .quick-proj-pill-group.on .quick-proj-pill b {
-  color: #09090b !important;
-}
-
-:root[data-theme="dark"] .quick-proj-pill-group.on .quick-proj-pill small {
-  background: rgba(9, 9, 11, 0.14);
-  color: #09090b;
-}
-
-:root[data-theme="dark"] .quick-proj-pill-group.on .pill-trash-btn {
-  color: #09090b;
-  opacity: 0.85;
-}
-
-:root[data-theme="dark"] .quick-proj-pill.add-project-plus-pill {
-  background: #ffffff;
-  border-color: #ffffff;
-  color: #09090b;
-}
-
-:root[data-theme="dark"] .quick-proj-pill.add-project-plus-pill b {
-  color: #09090b;
-}
 
 :root[data-theme="dark"] .vinyl-arc-step-controls {
   background: rgba(22, 22, 29, 0.96);
@@ -1233,38 +1075,6 @@ textarea,
 }
 
 /* Textos sobre el sobre del vinilo con fondo sólido translúcido para lectura perfecta sobre fotos */
-.vinyl-fan-sleeve-body .vinyl-fan-spine-text {
-  background: rgba(9, 9, 11, 0.78);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  padding: 8px 6px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
-}
-
-.vinyl-fan-sleeve-body .vinyl-fan-spine-text small {
-  color: #e4e4e7;
-  opacity: 0.95;
-}
-
-.vinyl-fan-sleeve-body .vinyl-fan-corner-badge {
-  background: rgba(9, 9, 11, 0.82);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  padding: 6px 10px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: #ffffff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
-}
-
-.vinyl-fan-sleeve-body .vinyl-fan-corner-badge span {
-  color: #f4f4f5;
-  opacity: 0.95;
-  font-weight: 700;
-}
 
 /* Tarjeta inspectora derecha en Mis Proyectos (excluyendo la tarjeta limpia de título) */
 :root[data-theme="dark"] .vinyl-fan-inspector-card:not(.vinyl-fan-clean-title-card) {
@@ -1287,29 +1097,6 @@ textarea,
   font-weight: 700;
 }
 
-:root[data-theme="dark"] .vinyl-fan-inspector-card .vinyl-fan-artist-line {
-  color: #e4e4e7 !important;
-}
-
-:root[data-theme="dark"] .vinyl-fan-inspector-card .vinyl-fan-artist-line b {
-  color: #ffffff !important;
-}
-
-:root[data-theme="dark"] .vinyl-fan-inspector-card .vinyl-fan-desc {
-  color: #d4d4d8 !important;
-}
-
-:root[data-theme="dark"] .vinyl-mini-track-pill {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.2);
-  color: #ffffff;
-}
-
-:root[data-theme="dark"] .vinyl-mini-track-pill:hover {
-  background: #ffffff;
-  color: #09090b;
-}
-
 :root[data-theme="dark"] .trash-icon-btn {
   background: rgba(255, 255, 255, 0.08);
   border-color: rgba(255, 255, 255, 0.18);
@@ -1317,22 +1104,6 @@ textarea,
 }
 
 /* Barra inferior de Canva y audio en Mis Proyectos */
-:root[data-theme="dark"] .project-video-folder-bar {
-  background: #14141b;
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-}
-
-:root[data-theme="dark"] .project-video-folder-bar .video-folder-left,
-:root[data-theme="dark"] .project-video-folder-bar .video-folder-left b {
-  color: #ffffff;
-}
-
-:root[data-theme="dark"] .video-clip-pill {
-  background: #22222c;
-  border-color: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
-}
 
 :root[data-theme="dark"] .video-clip-remove-btn {
   background: rgba(255, 255, 255, 0.14);
@@ -1340,15 +1111,13 @@ textarea,
 }
 
 /* Píldoras de metadata y filas de tracks adentro del proyecto */
-:root[data-theme="dark"] .meta-pill-select,
 :root[data-theme="dark"] .meta-pill-static {
   background: rgba(255, 255, 255, 0.12);
   border-color: rgba(255, 255, 255, 0.22);
   color: #ffffff;
 }
 
-:root[data-theme="dark"] .meta-pill-static b,
-:root[data-theme="dark"] .meta-pill-select select {
+:root[data-theme="dark"] .meta-pill-static b {
   color: #ffffff;
 }
 
@@ -1743,16 +1512,6 @@ body.app-no-scroll .cp-page {
     gap: 5px !important;
   }
 
-  .ios-pill-nav {
-    padding: 2px !important;
-    gap: 2px !important;
-  }
-
-  .ios-nav-btn {
-    padding: 7px 6px !important;
-    font-size: 0.75rem !important;
-  }
-
   /* 2. Dynamic Island Mini-Player en celular: pegado ergonómicamente a la barrita de home sin hueco fantasma */
   .ios-mini-player-dock {
     position: fixed !important;
@@ -1781,10 +1540,6 @@ body.app-no-scroll .cp-page {
     display: none !important;
   }
 
-  .ios-mini-player .mini-track-btn {
-    gap: 9px !important;
-  }
-
   .ios-mini-player .mini-art {
     width: 34px !important;
     height: 34px !important;
@@ -1804,46 +1559,6 @@ body.app-no-scroll .cp-page {
   }
 
   /* 3. Biblioteca / Mis Proyectos en celular: rueda táctil sin scroll de página */
-  .page-head.compact {
-    gap: 6px !important;
-    margin-bottom: 8px !important;
-  }
-
-  .library-top-actions {
-    width: 100% !important;
-    justify-content: space-between !important;
-    gap: 6px !important;
-  }
-
-  .layout-switch {
-    display: none !important;
-  }
-
-  .manifold-stage-overlay-top {
-    padding: 8px 12px !important;
-    gap: 6px !important;
-    flex-shrink: 0 !important;
-  }
-
-  .manifold-overlay-titles .mono-tag {
-    display: none !important;
-  }
-
-  .manifold-overlay-titles h3 {
-    font-size: 0.78rem !important;
-  }
-
-  .manifold-quick-pills {
-    width: 100% !important;
-    flex-wrap: nowrap !important;
-    overflow-x: auto !important;
-    padding-bottom: 2px !important;
-    scrollbar-width: none !important;
-  }
-
-  .manifold-quick-pills::-webkit-scrollbar {
-    display: none !important;
-  }
 
   .vinyl-fan-arc-wheel {
     position: relative !important;
@@ -1873,12 +1588,7 @@ body.app-no-scroll .cp-page {
       opacity 0.25s ease !important;
   }
 
-  .project-video-folder-bar {
-    display: none !important;
-  }
-
   /* ==================== 4. UI DE ABRIR UN PROYECTO EN EL CELU: IDÉNTICA A [untitled] (IMG_3888.png) ==================== */
-  .project-inspector-sheet .cube-interior-back-bar,
   .project-inspector-sheet .inspector-unified-stage {
     display: none !important;
   }
@@ -2526,22 +2236,10 @@ body.app-no-scroll .cp-page {
     font-size: 0.74rem !important;
   }
 
-  .perf-edit-track-badge,
-  .perf-theme-pill {
-    display: none !important;
-  }
-
   .perf-top-actions {
     gap: 6px !important;
     flex-shrink: 0 !important;
     flex-wrap: nowrap !important;
-  }
-
-  .perf-action-pill {
-    padding: 7px 11px !important;
-    font-size: 0.73rem !important;
-    gap: 5px !important;
-    white-space: nowrap !important;
   }
 
   .perf-center-typo {
@@ -2565,12 +2263,6 @@ body.app-no-scroll .cp-page {
 
   .perf-kicker {
     font-size: clamp(0.82rem, 3.4vw, 0.94rem) !important;
-  }
-
-  .perf-note {
-    font-size: 0.78rem !important;
-    padding: 6px 12px !important;
-    max-width: 90vw !important;
   }
 
   .perf-dock.spotify-full-dock {
@@ -2830,14 +2522,6 @@ body.app-no-scroll .cp-page {
   max-width: min(88vw, 680px) !important;
 }
 
-.perf-note {
-  background: rgba(24, 24, 32, 0.72) !important;
-  backdrop-filter: blur(24px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.15) !important;
-  color: rgba(255, 255, 255, 0.9) !important;
-}
-
 /* Dock inferior en Liquid Glass Oscuro de alto contraste - CENTRADO HORIZONTAL ABSOLUTO */
 .perf-dock.spotify-full-dock {
   position: absolute !important;
@@ -2964,9 +2648,6 @@ body.app-no-scroll .cp-page {
 
 /* Escalabilidad fluida en tablets y laptops compactas (721px — 1040px) */
 @media (min-width: 721px) and (max-width: 1040px) {
-  .perf-edit-track-badge {
-    display: none !important;
-  }
 
   .spotify-dock-grid {
     grid-template-columns: minmax(0, 1fr) auto !important;
@@ -3069,10 +2750,6 @@ body.app-no-scroll .cp-page {
   }
 
   /* Reproductor: la barra superior nunca muestra badges de más ni se corta */
-  .perf-topbar .perf-edit-track-badge,
-  .perf-topbar .perf-theme-pill {
-    display: none !important;
-  }
 
   .perf-topbar .perf-badges {
     min-width: 0 !important;
@@ -3086,24 +2763,8 @@ body.app-no-scroll .cp-page {
 /* ==================== BIBLIOTECA LIMPIA: solo rueda de vinilos + título abajo (sin textos ni filas arriba) ==================== */
 .library-page.library-clean .section-header-row,
 .library-page.library-clean .library-title-block,
-.library-page.library-clean .seg-pills,
-.library-page.library-clean .manifold-overlay-titles,
-.library-page.library-clean .manifold-quick-pills {
+.library-page.library-clean .seg-pills {
   display: none !important;
-}
-
-.library-page.library-clean .manifold-stage-overlay-top {
-  display: flex !important;
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  padding: 12px 18px 0 !important;
-  pointer-events: none !important;
-  position: absolute !important;
-  top: 0 !important;
-  left: 0 !important;
-  right: 0 !important;
-  z-index: 60 !important;
 }
 
 .library-page.library-clean .library-top-left-switcher,
@@ -3262,10 +2923,6 @@ body.app-no-scroll .cp-page {
 }
 
 /* ==================== MODO VINILOS: DISCO A LA IZQUIERDA Y SHOWCASE/NOMBRE A LA DERECHA ==================== */
-.vinyl-fan-sleeve-body .vinyl-fan-corner-badge,
-.vinyl-fan-sleeve-body .vinyl-fan-spine-text {
-  display: none !important;
-}
 
 /* Base de la tarjeta de información a la derecha */
 .vinyl-fan-inspector-card.vinyl-fan-clean-title-card {
@@ -3616,15 +3273,6 @@ body.app-no-scroll .cp-page {
   border-color: #ffffff !important;
 }
 
-.perf-player.stage-light .perf-note {
-  background: rgba(255, 255, 255, 0.9) !important;
-  backdrop-filter: blur(28px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
-  border: 1px solid rgba(0, 0, 0, 0.1) !important;
-  color: #09090b !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08) !important;
-}
-
 .perf-player.stage-light .perf-dock.spotify-full-dock {
   background: rgba(255, 255, 255, 0.88) !important;
   backdrop-filter: blur(40px) saturate(190%) !important;
@@ -3735,22 +3383,6 @@ body.app-no-scroll .cp-page {
 
 .perf-player.stage-light .spotify-queue-drawer .queue-clear-btn:hover {
   color: #ef4444 !important;
-}
-
-.perf-player.stage-light .queue-track-item {
-  color: #09090b !important;
-}
-
-.perf-player.stage-light .queue-track-item:hover {
-  background: rgba(0, 0, 0, 0.04) !important;
-}
-
-.perf-player.stage-light .queue-track-item b {
-  color: #09090b !important;
-}
-
-.perf-player.stage-light .queue-track-item span {
-  color: #6b7280 !important;
 }
 
 .perf-player.stage-light .perf-cinema-backdrop {
@@ -3927,87 +3559,6 @@ body.app-no-scroll .cp-page {
 }
 
 /* Botón de Invitaciones Unificado con formato rosa tipo notificación */
-.profile-invite-notif-btn {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, rgba(244, 63, 94, 0.12) 0%, rgba(225, 29, 72, 0.05) 100%);
-  border: 1px solid rgba(244, 63, 94, 0.3);
-  color: var(--ink);
-  cursor: pointer;
-  text-align: left;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
-  position: relative;
-  overflow: hidden;
-}
-
-:root[data-theme="dark"] .profile-invite-notif-btn {
-  background: linear-gradient(135deg, rgba(244, 63, 94, 0.18) 0%, rgba(225, 29, 72, 0.08) 100%);
-  border-color: rgba(244, 63, 94, 0.4);
-  color: #ffffff;
-}
-
-.profile-invite-notif-btn:hover {
-  transform: translateY(-1.5px);
-  border-color: rgba(244, 63, 94, 0.6);
-  box-shadow: 0 6px 20px rgba(244, 63, 94, 0.22);
-}
-
-.invite-notif-badge {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: rgba(244, 63, 94, 0.16);
-  border: 1px solid rgba(244, 63, 94, 0.32);
-  display: grid;
-  place-items: center;
-  font-size: 1rem;
-  flex-shrink: 0;
-}
-
-.invite-notif-info {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: 1;
-  min-width: 0;
-}
-
-.invite-notif-info b {
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--ink);
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-:root[data-theme="dark"] .invite-notif-info b {
-  color: #ffffff;
-}
-
-.invite-notif-info small {
-  font-size: 0.7rem;
-  color: var(--ink-secondary);
-  white-space: nowrap;
-}
-
-:root[data-theme="dark"] .invite-notif-info small {
-  color: rgba(255, 255, 255, 0.72);
-}
-
-.invite-notif-arrow {
-  font-size: 0.85rem;
-  color: #f43f5e;
-  font-weight: 700;
-  transition: transform 0.16s ease;
-  margin-left: 2px;
-}
-
-.profile-invite-notif-btn:hover .invite-notif-arrow {
-  transform: translateX(3px);
-}
 
 /* Separación y ergonomía superior en páginas para evitar superposición con la píldora navbar */
 .profile-page,
@@ -4065,27 +3616,6 @@ body.app-no-scroll .cp-page {
   font-size: 0.76rem !important;
 }
 
-.profile-invite-notif-btn {
-  padding: 4px 10px !important;
-  border-radius: 10px !important;
-  gap: 8px !important;
-}
-
-.invite-notif-badge {
-  width: 24px !important;
-  height: 24px !important;
-  font-size: 0.8rem !important;
-  border-radius: 7px !important;
-}
-
-.invite-notif-info b {
-  font-size: 0.74rem !important;
-}
-
-.invite-notif-info small {
-  font-size: 0.62rem !important;
-}
-
 .profile-metrics-bar {
   margin-top: 8px !important;
   padding-top: 6px !important;
@@ -4107,11 +3637,6 @@ body.app-no-scroll .cp-page {
 
 .profile-manifold-showcase .section-header-row {
   margin-bottom: 4px !important;
-}
-
-.profile-manifold-showcase .editorial-h2 {
-  font-size: 1.15rem !important;
-  margin: 0 !important;
 }
 
 .profile-manifold-showcase .row-actions .apple-btn {
@@ -4605,74 +4130,6 @@ body.app-no-scroll .cp-page {
 }
 
 /* ==================== REPRODUCTOR: TEXTITO BPM & KEY ABAJO A LA DERECHA ==================== */
-.perf-bottom-meta-badge {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 7px !important;
-  padding: 6px 12px !important;
-  border-radius: 9999px !important;
-  background: rgba(255, 255, 255, 0.09) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  color: rgba(255, 255, 255, 0.92) !important;
-  font-family: var(--font-mono, "SF Mono", monospace) !important;
-  font-size: 0.72rem !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.04em !important;
-  cursor: pointer !important;
-  transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1) !important;
-  user-select: none !important;
-  backdrop-filter: blur(14px) !important;
-  -webkit-backdrop-filter: blur(14px) !important;
-  white-space: nowrap !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15) !important;
-}
-
-.perf-bottom-meta-badge:hover {
-  background: rgba(255, 255, 255, 0.18) !important;
-  border-color: rgba(255, 255, 255, 0.32) !important;
-  color: #ffffff !important;
-  transform: translateY(-1px) !important;
-}
-
-.perf-bottom-meta-badge:active {
-  transform: translateY(0) scale(0.97) !important;
-}
-
-.perf-bottom-meta-dot {
-  width: 6px !important;
-  height: 6px !important;
-  border-radius: 50% !important;
-  background: #10b981 !important;
-  box-shadow: 0 0 8px #10b981 !important;
-  flex-shrink: 0 !important;
-}
-
-.perf-bottom-meta-text {
-  font-variant-numeric: tabular-nums !important;
-}
-
-.perf-bottom-meta-pencil {
-  font-size: 0.72rem !important;
-  opacity: 0.7 !important;
-  margin-left: 2px !important;
-  transition: opacity 0.14s ease !important;
-}
-
-.perf-bottom-meta-badge:hover .perf-bottom-meta-pencil {
-  opacity: 1 !important;
-}
-
-.perf-player.stage-light:not(.has-cinema-canvas) .perf-bottom-meta-badge {
-  background: rgba(0, 0, 0, 0.06) !important;
-  border-color: rgba(0, 0, 0, 0.12) !important;
-  color: #18181b !important;
-}
-
-.perf-player.stage-light:not(.has-cinema-canvas) .perf-bottom-meta-badge:hover {
-  background: rgba(0, 0, 0, 0.1) !important;
-  border-color: rgba(0, 0, 0, 0.22) !important;
-  color: #000000 !important;
-}
 
 /* ==================== TRACK STUDIO EDIT MODAL (PITCH, TEMPO, KEY, VIDEO TRIMMER) ==================== */
 .track-studio-modal-backdrop {
@@ -5606,8 +5063,7 @@ body.app-no-scroll .cp-page {
 
 /* Proyecto receptivo como Drop Target en la Biblioteca */
 .untitled-catalog-card.is-drop-target .untitled-catalog-cover,
-.vinyl-fan-sleeve-card.is-drop-target .vinyl-fan-sleeve-body,
-.quick-proj-pill-group.is-drop-target {
+.vinyl-fan-sleeve-card.is-drop-target .vinyl-fan-sleeve-body {
   box-shadow: 0 0 0 3.5px #e11d48, 0 0 42px rgba(225, 29, 72, 0.75) !important;
   transform: scale(1.05) !important;
   border-color: #e11d48 !important;
@@ -5708,22 +5164,6 @@ body.app-no-scroll .cp-page {
 }
 
 /* Pop tick miniatura en píldoras superiores */
-.pill-transfer-pop-tick {
-  position: absolute !important;
-  top: -12px !important;
-  right: -8px !important;
-  width: 22px !important;
-  height: 22px !important;
-  border-radius: 50% !important;
-  background: #10b981 !important;
-  color: #ffffff !important;
-  display: grid !important;
-  place-items: center !important;
-  font-size: 0.72rem !important;
-  font-weight: 800 !important;
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.6) !important;
-  animation: tickPopBounce 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards !important;
-}
 
 /* ==================== FORCEFIELD DE TEXTO BIBLIOTECA (ANULA EL FONDO TRASERO) ==================== */
 .vinyl-title-forcefield {
@@ -5801,28 +5241,6 @@ body.app-no-scroll .cp-page {
   gap: 8px;
   width: 100%;
   max-width: 440px;
-}
-
-.profile-action-btn-half {
-  width: 100% !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  padding: 10px 12px !important;
-  font-size: 0.82rem !important;
-  white-space: nowrap !important;
-  text-align: center !important;
-}
-
-.profile-invite-half-btn {
-  background: rgba(244, 63, 94, 0.08) !important;
-  border-color: rgba(244, 63, 94, 0.28) !important;
-  color: var(--ink) !important;
-}
-
-.profile-invite-half-btn:hover {
-  background: rgba(244, 63, 94, 0.14) !important;
-  border-color: rgba(244, 63, 94, 0.45) !important;
 }
 
 /* ==================== TARJETA INVITACIÓN EXCLUSIVA AL FINAL ==================== */
@@ -6155,21 +5573,6 @@ body.app-no-scroll .cp-page {
 }
 
 /* 2. Miniaturas de tapas en la tira de inicio: micro-zoom magnético suave */
-.strip-album-thumb {
-  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.24s ease,
-    filter 0.2s ease !important;
-}
-
-.strip-album-thumb:hover {
-  transform: scale(1.08) translateY(-3px) !important;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5) !important;
-  z-index: 8 !important;
-}
-
-.strip-album-thumb:active {
-  transform: scale(0.96) !important;
-}
 
 /* 3. Filas de tracks en la vista de proyecto: hover deslizante y micro-tap */
 .untitled-mobile-track-row {

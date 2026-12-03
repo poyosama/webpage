@@ -122,7 +122,7 @@ export default function OnboardingScreen({
 
         <div className="onb-photo">
           <label className="onb-avatar" aria-label="Subir foto de perfil">
-            {avatarUrl ? <img src={avatarUrl} alt="Tu foto de perfil" /> : <span className="onb-avatar-plus">+</span>}
+            {avatarUrl ? <img decoding="async" src={avatarUrl} alt="Tu foto de perfil" /> : <span className="onb-avatar-plus">+</span>}
             <input
               type="file"
               accept="image/*"

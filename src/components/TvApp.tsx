@@ -143,7 +143,7 @@ function TvPairing({ onPaired }: { onPaired: (p: Pair) => void }) {
   return (
     <main className="tv-root tv-pair">
       <div className="tv-pair-left">
-        <img className="tv-logo" src="/brand/logo-el-tablero-white.svg" alt="El tablero." />
+        <img decoding="async" className="tv-logo" src="/brand/logo-el-tablero-white.svg" alt="El tablero." />
         <h1>Vinculá la tele con tu celu</h1>
         <ol>
           <li>
@@ -428,7 +428,7 @@ function TvPlayer({ pair, onUnpair }: { pair: Pair; onUnpair: () => void }) {
         </section>
       ) : (
         <section className="tv-idle">
-          <img className="tv-logo" src="/brand/logo-el-tablero-white.svg" alt="El tablero." />
+          <img decoding="async" className="tv-logo" src="/brand/logo-el-tablero-white.svg" alt="El tablero." />
           <h1>Lista para sonar</h1>
           {elsewhere ? (
             <p>

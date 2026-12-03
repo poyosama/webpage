@@ -498,7 +498,7 @@ export default function CreateProjectScreen({
                     exit={{ opacity: 0, scale: 0.94 }}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={coverUrl} alt="Artwork" className="cp-cover" />
+                    <img decoding="async" src={coverUrl} alt="Artwork" className="cp-cover" />
                     <div className="cp-cover-actions">
                       <label className="cp-link">
                         Cambiar

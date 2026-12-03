@@ -127,7 +127,7 @@ export default function AdminUsuarios() {
                 return (
                   <div key={r.user_id} className="au-row">
                     <div className="au-av">
-                      {r.avatar_url ? <img src={r.avatar_url} alt="" /> : (r.name || handle || r.email || "?").charAt(0).toUpperCase()}
+                      {r.avatar_url ? <img decoding="async" src={r.avatar_url} alt="" /> : (r.name || handle || r.email || "?").charAt(0).toUpperCase()}
                       {on && <i />}
                     </div>
                     <div className="au-who">
@@ -154,7 +154,7 @@ export default function AdminUsuarios() {
                     <div className="au-now">
                       {r.track_title ? (
                         <>
-                          {r.cover_url && <img src={r.cover_url} alt="" />}
+                          {r.cover_url && <img decoding="async" src={r.cover_url} alt="" />}
                           <div>
                             {playing ? <span className="au-live">▶ ESCUCHANDO AHORA</span> : <small>Lo último que escuchó</small>}
                             <b>{r.track_title}</b>

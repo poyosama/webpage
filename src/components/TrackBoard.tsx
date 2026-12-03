@@ -113,7 +113,7 @@ export default function TrackBoard({
         onClick={() => onPlay(top, idx)}
         title={`#${r.rank} · ${r.listeners} oyentes · ${r.likers} me gusta · ${r.commenters} comentaron`}
       >
-        {r.cover_url ? <img src={r.cover_url} alt="" className="collage-cover-thumb" /> : <span className="collage-cover-thumb track-board-ph">♪</span>}
+        {r.cover_url ? <img decoding="async" src={r.cover_url} alt="" className="collage-cover-thumb" /> : <span className="collage-cover-thumb track-board-ph">♪</span>}
         <span className="roster-word">
           {pre}
           <span className={`inline-swatch ${COLORS[idx % COLORS.length]}`}>{sw}</span>
