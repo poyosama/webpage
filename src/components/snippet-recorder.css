@@ -709,3 +709,12 @@
     padding-bottom: calc(var(--snrec-bh, 132px) + 14px);
   }
 }
+
+.snrec-pace button {
+  padding: 0 12px;
+}
+@media (max-width: 520px) {
+  .snrec-moderow {
+    row-gap: 6px;
+  }
+}

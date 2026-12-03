@@ -31,11 +31,14 @@ const BINS = 140;
 type Phase = "loading" | "error" | "setup" | "countdown" | "recording" | "rendering" | "review";
 /** "corrido" = una sola toma · "clips" = 3–8 tomas cortas que se pegan en los golpes (808 / claps) */
 type Mode = "corrido" | "clips";
-/** offset = segundo del clip en el que cae el inicio de su parte del tema */
+/** Cada clip es una toma del fragmento entero. offset = segundo del clip en el que arranca el fragmento */
 type Clip = { url: string; offset: number; mirror: boolean };
 const MIN_CLIPS = 3;
 const MAX_CLIPS = 8;
-const CLIP_LEAD = 0.8; // cuánto del tema suena antes de cada clip (para entrar a tiempo)
+/** Ritmo de los cortes: cada cuántos segundos (aprox.) se cambia de toma */
+type Pace = "lento" | "medio" | "rapido";
+const PACE_SEC: Record<Pace, number> = { lento: 4, medio: 2.5, rapido: 1.5 };
+const PACE_LABEL: Record<Pace, string> = { lento: "Lento", medio: "Medio", rapido: "Rápido" };
 type Facing = "user" | "environment";
 type Result = { url: string; blob: Blob; ext: string; type: string };
 
@@ -261,7 +264,10 @@ export default function SnippetRecorder({
   const [canShareFiles, setCanShareFiles] = useState(false);
   const [toast, setToast] = useState("");
   const [mode, setMode] = useState<Mode>("corrido");
-  const [clipCount, setClipCount] = useState(5);
+  const [clipCount, setClipCount] = useState(4);
+  const [pace, setPace] = useState<Pace>("medio");
+  const clipCountRef = useRef(clipCount);
+  clipCountRef.current = clipCount;
   const [cuts, setCuts] = useState<number[]>([]);
   const [clips, setClips] = useState<(Clip | null)[]>([]);
   const [clipIdx, setClipIdx] = useState(0);
@@ -810,19 +816,21 @@ export default function SnippetRecorder({
   useEffect(() => {
     if (mode !== "clips" || !duration) return;
     const [a, b] = range;
-    const even = Array.from({ length: clipCount + 1 }, (_, k) => a + (k * (b - a)) / clipCount);
+    // partes: según el ritmo, y al menos una por toma (que todas aparezcan)
+    const n = Math.max(clipCount, Math.round((b - a) / PACE_SEC[pace]));
+    const even = Array.from({ length: n + 1 }, (_, k) => a + (k * (b - a)) / n);
     setCuts(even);
     const buf = bufferRef.current;
     if (!buf) return;
     let dead = false;
     const t = window.setTimeout(() => {
-      void findCuts(buf, a, b, clipCount).then((c) => !dead && setCuts(c));
+      void findCuts(buf, a, b, n).then((c) => !dead && setCuts(c));
     }, 220);
     return () => {
       dead = true;
       window.clearTimeout(t);
     };
-  }, [mode, range, clipCount, duration]);
+  }, [mode, range, clipCount, pace, duration]);
 
   const resetClips = useCallback(() => {
     clipsRef.current.forEach((c) => c && URL.revokeObjectURL(c.url));
@@ -843,7 +851,7 @@ export default function SnippetRecorder({
       const cam = camStreamRef.current;
       const actx = actxRef.current;
       const c = cutsRef.current;
-      if (!cam || !actx || c.length < i + 2) {
+      if (!cam || !actx || c.length < 2) {
         flashToast("Necesito la cámara para grabar");
         setPhase("setup");
         return;
@@ -864,9 +872,8 @@ export default function SnippetRecorder({
           return;
         }
       }
-      const segStart = c[i];
-      const segEnd = c[i + 1];
-      const lead = i === 0 ? 0 : Math.min(CLIP_LEAD, segStart);
+      const [segStart, segEnd] = rangeRef.current; // cada toma = el fragmento entero
+      const lead = 0;
       const mirror = facingRef.current === "user";
       const job = { rec, cancel: false };
       clipRecRef.current = job;
@@ -877,7 +884,7 @@ export default function SnippetRecorder({
         const t0 = actx.currentTime;
         const at = t0 + 0.12;
         offset = at - t0 + lead;
-        // suena desde un toque antes del corte y sigue un poquito después (colita para el armado)
+        // suena el fragmento entero y sigue un poquito después (colita para el armado)
         const tail = Math.min(0.35, Math.max(0, (bufferRef.current?.duration || segEnd) - segEnd));
         playSegment(segStart - lead, lead + (segEnd - segStart) + tail, () => {
           window.setTimeout(() => {
@@ -901,7 +908,7 @@ export default function SnippetRecorder({
           return;
         }
         const next = [...clipsRef.current];
-        while (next.length < cutsRef.current.length - 1) next.push(null);
+        while (next.length < clipCountRef.current) next.push(null);
         if (next[i]) URL.revokeObjectURL(next[i]!.url);
         next[i] = { url: URL.createObjectURL(blob), offset, mirror };
         setClips(next);
@@ -921,7 +928,7 @@ export default function SnippetRecorder({
     [playSegment]
   );
 
-  /** Cortar un clip a la mitad lo descarta (si no, quedaría corto para su parte del tema) */
+  /** Cortar una toma a la mitad la descarta (si no, faltaría video para el final del fragmento) */
   const cancelClip = () => {
     const job = clipRecRef.current;
     if (!job) return;
@@ -933,7 +940,11 @@ export default function SnippetRecorder({
     flashToast("Clip descartado");
   };
 
-  /** Armar: reproduce los clips en orden sobre el tema entero y graba el canvas (tiempo real) */
+  /**
+   * Armar: suena el fragmento entero y en cada corte se pasa a la toma siguiente (1 → 2 → 3 → 1…).
+   * Cada toma se reproduce solo en sus partes: antes de su turno se la deja parada en el cuadro justo
+   * y arranca en el golpe (así nunca hay más de 1–2 videos decodificando a la vez).
+   */
   const renderClips = useCallback(
     async (list: (Clip | null)[]) => {
       const actx = actxRef.current;
@@ -1013,9 +1024,12 @@ export default function SnippetRecorder({
         setSaved(false);
         setPhase("review");
       };
-      const audioAt = actx.currentTime + 0.9;
-      const started = vids.map(() => false);
-      srcVideoRef.current = { el: vids[0], mirror: list[0]!.mirror };
+      const audioAt = actx.currentTime + 1.1;
+      const takes = list as Clip[];
+      const segs = rel.length - 1;
+      const assign = Array.from({ length: segs }, (_, k) => k % takes.length);
+      const prepared = new Array(segs).fill(false);
+      srcVideoRef.current = { el: vids[0], mirror: takes[0].mirror };
       const stopRec = () =>
         window.setTimeout(() => {
           try {
@@ -1029,17 +1043,33 @@ export default function SnippetRecorder({
       const tick = () => {
         raf = requestAnimationFrame(tick);
         const pos = actx.currentTime - audioAt;
-        for (let i = 0; i < vids.length; i++) {
-          // cada clip arranca antes de su corte para que justo en el golpe esté en el cuadro correcto
-          if (!started[i] && pos >= rel[i] - (list[i] as Clip).offset - 0.03) {
-            started[i] = true;
-            void vids[i].play().catch(() => {});
+        let k = 0;
+        for (let i = 0; i < segs; i++) if (pos >= rel[i]) k = i;
+        // dejar lista la parte actual y la que sigue: su toma parada en el cuadro del corte
+        for (const sIdx of [k, k + 1]) {
+          if (sIdx >= segs || prepared[sIdx] || pos < rel[sIdx] - 1.0) continue;
+          const j = assign[sIdx];
+          if (sIdx !== k) vids[j].pause();
+          try {
+            vids[j].currentTime = Math.max(0, rel[sIdx] + takes[j].offset);
+          } catch {}
+          prepared[sIdx] = true;
+        }
+        const j = assign[k];
+        const v = vids[j];
+        if (pos >= rel[k] - 0.02) {
+          if (v.paused) void v.play().catch(() => {});
+          // si se corrió del tema, se acomoda
+          const target = pos + takes[j].offset;
+          if (!v.seeking && Math.abs(v.currentTime - target) > 0.2) {
+            try {
+              v.currentTime = target;
+            } catch {}
           }
         }
-        let idx = 0;
-        for (let i = 0; i < rel.length - 1; i++) if (pos >= rel[i]) idx = i;
+        for (let o = 0; o < vids.length; o++) if (o !== j && !vids[o].paused) vids[o].pause();
         const cur = srcVideoRef.current;
-        if (!cur || cur.el !== vids[idx]) srcVideoRef.current = { el: vids[idx], mirror: (list[idx] as Clip).mirror };
+        if (!cur || cur.el !== v) srcVideoRef.current = { el: v, mirror: takes[j].mirror };
         setRenderPct(Math.max(0, Math.min(1, pos / (b - a))));
       };
       raf = requestAnimationFrame(tick);
@@ -1280,18 +1310,23 @@ export default function SnippetRecorder({
     setMode(m);
     setClipIdx(0);
   };
-  const maxClips = Math.max(MIN_CLIPS, Math.min(MAX_CLIPS, Math.floor((range[1] - range[0]) / 1.2)));
+  const maxClips = MAX_CLIPS;
+  /** Sumar o sacar tomas no borra las grabadas (cada una cubre el fragmento entero) */
   const changeCount = (d: number) => {
-    const n = Math.max(MIN_CLIPS, Math.min(maxClips, clipCount + d));
-    if (n === clipCount || !okToReset()) return;
+    const n = Math.max(MIN_CLIPS, Math.min(MAX_CLIPS, clipCount + d));
+    if (n === clipCount) return;
+    if (n < clipCount && clips[n]) {
+      if (!window.confirm(`Se borra el clip ${n + 1} que ya grabaste. ¿Seguir?`)) return;
+    }
+    const next = clips.slice(0, n);
+    clips.slice(n).forEach((c) => c && URL.revokeObjectURL(c.url));
+    setClips(next);
     setClipCount(n);
+    const missing = Array.from({ length: n }, (_, i) => i).find((i) => !next[i]);
+    setClipIdx(missing ?? Math.min(clipIdx, n - 1));
   };
-  useEffect(() => {
-    if (clipCount > maxClips) setClipCount(maxClips);
-  }, [maxClips, clipCount]);
-  const doneClips = clips.filter(Boolean).length;
-  const allClips = mode === "clips" && cuts.length === clipCount + 1 && doneClips === clipCount;
-  const curClipLen = mode === "clips" && cuts.length > clipIdx + 1 ? cuts[clipIdx + 1] - cuts[clipIdx] : 0;
+  const doneClips = clips.slice(0, clipCount).filter(Boolean).length;
+  const allClips = mode === "clips" && cuts.length >= 2 && doneClips === clipCount;
 
   const len = range[1] - range[0];
   const recProgress = phase === "recording" && playhead != null ? (playhead - range[0]) / len : 0;
@@ -1439,6 +1474,15 @@ export default function SnippetRecorder({
                 <button type="button" onClick={() => changeCount(1)} disabled={clipCount >= maxClips} aria-label="Más clips">+</button>
               </div>
             )}
+            {mode === "clips" && (
+              <div className="snrec-mode snrec-pace" role="radiogroup" aria-label="Ritmo de los cortes">
+                {(Object.keys(PACE_SEC) as Pace[]).map((p) => (
+                  <button key={p} type="button" role="radio" aria-checked={pace === p} className={pace === p ? "is-on" : ""} onClick={() => setPace(p)} title={`Corta cada ~${PACE_SEC[p]} s`}>
+                    {PACE_LABEL[p]}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {phase === "setup" && (
@@ -1505,7 +1549,7 @@ export default function SnippetRecorder({
           </div>
         )}
 
-        {mode === "clips" && (phase === "setup" || phase === "countdown" || phase === "recording") && cuts.length === clipCount + 1 && (
+        {mode === "clips" && (phase === "setup" || phase === "countdown" || phase === "recording") && cuts.length >= 2 && (
           <div className="snrec-chips" role="list" aria-label="Clips">
             {Array.from({ length: clipCount }, (_, i) => {
               const done = Boolean(clips[i]);
@@ -1518,7 +1562,6 @@ export default function SnippetRecorder({
                   disabled={phase !== "setup"}
                   onClick={() => setClipIdx(i)}
                   aria-label={`Clip ${i + 1}${done ? " (grabado, tocá para rehacerlo)" : ""}`}
-                  style={{ flexGrow: Math.max(0.6, cuts[i + 1] - cuts[i]) }}
                 >
                   {done ? "✓" : i + 1}
                 </button>
@@ -1566,7 +1609,7 @@ export default function SnippetRecorder({
             {phase === "setup" && mode === "corrido" && <p className="snrec-hint">Tocá para grabar · el video dura lo que el fragmento</p>}
             {phase === "setup" && mode === "clips" && (
               <p className="snrec-hint">
-                Grabá el clip {clipIdx + 1} de {clipCount} · {curClipLen.toFixed(1)} s · los cortes caen en los golpes
+                Clip {clipIdx + 1} de {clipCount}: grabá los {Math.round(len)} s enteros · después se intercalan en los golpes
               </p>
             )}
             {phase === "recording" && mode === "corrido" && <p className="snrec-hint">Tocá para cortar antes</p>}
