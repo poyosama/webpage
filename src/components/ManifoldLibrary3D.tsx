@@ -760,6 +760,8 @@ export default function ManifoldLibrary3D({
   onUpdateProjectCover,
   compact = false,
   hideSwitcher = false,
+  savedCount,
+  onOpenSaved,
   dropTargetProjectId = null,
   transferAnimation = null,
   folders = null,
@@ -784,6 +786,9 @@ export default function ManifoldLibrary3D({
   onUpdateProjectCover?: (projectId: string, newCoverUrl: string) => void;
   compact?: boolean;
   hideSwitcher?: boolean;
+  /** Proyectos ajenos guardados: botón "Guardados" en el switcher (si viene onOpenSaved) */
+  savedCount?: number;
+  onOpenSaved?: () => void;
   dropTargetProjectId?: string | null;
   transferAnimation?: { trackTitle: string; targetProjectId: string } | null;
   /** Carpetas (null = sin carpetas: falta la migración o no es la Biblioteca) */
@@ -1228,6 +1233,24 @@ export default function ManifoldLibrary3D({
                 <rect x="13.5" y="13.5" width="7" height="7" rx="1.6" />
               </svg>
             </button>
+            {onOpenSaved && (
+              <button
+                type="button"
+                className="library-mode-btn library-saved-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  sfx.tap();
+                  onOpenSaved();
+                }}
+                title="Guardados (proyectos de otros)"
+                aria-label={`Guardados (${savedCount ?? 0})`}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.2-6.5 4.2v-16a1 1 0 0 1 1-1z" />
+                </svg>
+                <span>Guardados{savedCount ? ` ${savedCount}` : ""}</span>
+              </button>
+            )}
           </div>
         )}
 

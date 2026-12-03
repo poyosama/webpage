@@ -4796,7 +4796,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                       : "BIBLIOTECA 3D // EL TABLERO."}
                   </span>
                   <h1 className="editorial-h1">
-                    {meProfile.accountType === "oyente" ? "Guardados" : "Mis Proyectos"}
+                    {meProfile.accountType === "oyente" || librarySubTab === "guardados" ? "Guardados" : "Mis Proyectos"}
                   </h1>
                 </div>
 
@@ -5024,6 +5024,11 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                       onUngroupFolder={handleUngroupFolder}
                       projects={likedProject ? [likedProject, ...myProjects] : myProjects}
                       selectedProjectId={activeProject?.id || ""}
+                      savedCount={savedProjectsList.length}
+                      onOpenSaved={() => {
+                        setInsideCubeOpen(false);
+                        setLibrarySubTab("guardados");
+                      }}
                       viewMode={libraryViewMode}
                       onChangeViewMode={(m) => setLibraryViewMode(m)}
                       onSelectProject={(proj) => setSelectedProjectId(proj.id)}
