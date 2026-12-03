@@ -1,4 +1,5 @@
 # Changelog (lo más nuevo arriba · 1–3 líneas por cambio)
+- 2026-12-03 · Biblioteca: se sacó el switch "una ventana / dos ventanas" (el modo dos ventanas quedó roto con la biblioteca limpia y solo se veía desde Guardados). `App.tsx`.
 - 2026-12-03 · Biblioteca: botón "Guardados N" en el switcher de arriba (rueda/tapas) para artistas — la pestaña existía pero el modo limpio la escondía. `ManifoldLibrary3D.tsx` (`onOpenSaved`), `App.tsx`, `ui-refresh.css`.
 - 2026-12-03 · WAV trabado: si se traba 2 s (o 2 veces en 1 min, sin contar adelantar con la barra) pasa al MP3 320 en el mismo segundo y sigue en MP3 toda la sesión. `sfx.ts`, `supabase.ts`.
 - 2026-12-03 · Arrastrar un track cerca del borde de abajo/arriba de la lista hace auto-scroll (cuadrícula de proyectos y lista de tracks); mira todas las capas para no frenarse en el mini reproductor y va más rápido cuanto más cerca del borde. `App.tsx` (efecto de `draggedTrack`).

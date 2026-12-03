@@ -4827,42 +4827,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                     </div>
                   )}
 
-                  {meProfile.accountType !== "oyente" && (
-                    <div className="layout-switch" role="group" aria-label="Vista de la biblioteca">
-                      <button
-                        type="button"
-                        className={`layout-icon-btn ${libraryLayoutMode === "inside" && librarySubTab === "proyectos" ? "active" : ""}`}
-                        aria-label="Una ventana"
-                        title="Una ventana"
-                        onClick={() => {
-                          sfx.tap();
-                          setLibrarySubTab("proyectos");
-                          setLibraryLayoutMode("inside");
-                          setInsideCubeOpen(false);
-                        }}
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                          <rect x="4" y="5" width="16" height="14" rx="2" />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        className={`layout-icon-btn ${libraryLayoutMode === "side-by-side" && librarySubTab === "proyectos" ? "active" : ""}`}
-                        aria-label="Dos ventanas"
-                        title="Dos ventanas"
-                        onClick={() => {
-                          sfx.tap();
-                          setLibrarySubTab("proyectos");
-                          setLibraryLayoutMode("side-by-side");
-                        }}
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                          <rect x="3" y="5" width="8" height="14" rx="2" />
-                          <rect x="13" y="5" width="8" height="14" rx="2" />
-                        </svg>
-                      </button>
-                    </div>
-                  )}
+                  {/* (el modo "dos ventanas" quedó viejo con la biblioteca limpia: se sacó el switch) */}
                 </div>
               </div>
 
