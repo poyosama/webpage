@@ -76,11 +76,13 @@ function armStall(el: HTMLAudioElement, ms: number) {
   clearStall();
   stallTimer = setTimeout(() => {
     stallTimer = null;
-    if (el.readyState >= 3 || !losslessFallback.has(el.src)) return; // ya carga bien (o ya no es el WAV)
+    if ((ms > 0 && el.readyState >= 3) || !losslessFallback.has(el.src)) return; // ya carga bien (o ya no es el WAV)
     const t = el.currentTime || 0;
     const wasPlaying = !el.paused;
     losslessFailed.add(el.src);
     losslessFallback.delete(el.src);
+    // la conexión no da para WAV: el resto de la sesión, MP3 320 (si no, se traba de nuevo en el próximo)
+    (globalThis as { __tbLosslessOff?: boolean }).__tbLosslessOff = true;
     el.src = fb;
     const resume = () => {
       try {
@@ -93,9 +95,32 @@ function armStall(el: HTMLAudioElement, ms: number) {
     el.play().catch(() => {});
   }, ms);
 }
+// trabas cortitas pero seguidas (el "se traba a cada rato") también cuentan
+let stallTimes: number[] = [];
+let wasPlayingOnce = false;
+let lastSeekAt = 0;
 function watchLossless(el: HTMLAudioElement) {
-  el.addEventListener("waiting", () => armStall(el, 5000));
-  el.addEventListener("stalled", () => armStall(el, 5000));
+  el.addEventListener("seeking", () => (lastSeekAt = performance.now()));
+  const onWait = () => {
+    if (!losslessFallback.get(el.src)) return;
+    const afterSeek = performance.now() - lastSeekAt < 1500; // adelantar con la barra no es una traba de red
+    if (wasPlayingOnce && !afterSeek) {
+      const now = performance.now();
+      stallTimes = stallTimes.filter((t) => now - t < 60000);
+      stallTimes.push(now);
+      // 2 trabas en menos de un minuto, o 2 s sin poder seguir sonando → MP3
+      armStall(el, stallTimes.length >= 2 ? 0 : 2000);
+    } else {
+      armStall(el, 5000);
+    }
+  };
+  el.addEventListener("waiting", onWait);
+  el.addEventListener("stalled", onWait);
+  el.addEventListener("playing", () => (wasPlayingOnce = true));
+  el.addEventListener("loadstart", () => {
+    wasPlayingOnce = false;
+    stallTimes = [];
+  });
   el.addEventListener("loadstart", () => armStall(el, 7000)); // arranque: si en 7 s no puede sonar, MP3
   el.addEventListener("playing", clearStall);
   el.addEventListener("canplaythrough", clearStall);

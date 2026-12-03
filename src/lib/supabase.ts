@@ -708,6 +708,8 @@ export function isSlowConnection(): boolean {
 }
 /** ¿Hay que intentar el WAV ahora? */
 export function wantLossless(): boolean {
+  // si en esta sesión el WAV ya se trabó (sfx lo marca), seguir en MP3 320 hasta recargar
+  if ((globalThis as { __tbLosslessOff?: boolean }).__tbLosslessOff) return false;
   return getAudioQuality() === "wav" && !isSlowConnection();
 }
 const losslessCache = new Map<string, string | null>();
