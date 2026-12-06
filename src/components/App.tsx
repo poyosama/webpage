@@ -644,7 +644,6 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
     targetProjectId: string;
     active: boolean;
   } | null>(null);
-  const [isOverLeftExitPortal, setIsOverLeftExitPortal] = useState<boolean>(false);
   const dragEndedRecentlyRef = useRef<boolean>(false);
 
   const startDraggingTrack = (
@@ -667,7 +666,6 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
     setDragPointer({ x: startX, y: startY });
     setDropTargetTrackIndex(index);
     setDropTargetProjectId(null);
-    setIsOverLeftExitPortal(false);
   };
 
   const handleReorderTracks = (
@@ -744,6 +742,16 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
     );
   };
 
+  /** Mover un track a otro proyecto + aviso "Movido a …" (lo usan la hoja de los 3 puntitos y el arrastre) */
+  const moveTrackTo = (sourceProjectId: string, trackId: string, targetProjectId: string) => {
+    const target = projects.find((p) => p.id === targetProjectId);
+    if (!target) return;
+    handleTransferTrackToProject(sourceProjectId, trackId, targetProjectId);
+    const key = Date.now();
+    setMoveToast({ key, title: target.title, coverUrl: target.coverUrl, c1: target.c1, c2: target.c2 });
+    window.setTimeout(() => setMoveToast((cur) => (cur?.key === key ? null : cur)), 2800);
+  };
+
   // Último punto del puntero mientras se arrastra un track (para el auto-scroll en los bordes)
   const dragLastPtRef = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
@@ -775,7 +783,21 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
       }
       return (document.scrollingElement as HTMLElement) || document.documentElement;
     };
+    /** ¿El puntero está sobre la bandeja de "mover a otro proyecto"? Devuelve el proyecto de abajo (o "" si está en la bandeja pero no en uno) */
+    const trayTargetAt = (x: number, y: number): string | null => {
+      const elem = document.elementFromPoint(x, y);
+      const tray = elem?.closest(".track-move-tray");
+      if (!tray) return null;
+      return (elem?.closest("[data-move-target-id]") as HTMLElement | null)?.dataset.moveTargetId || "";
+    };
     const hitTest = (x: number, y: number) => {
+      const trayHit = trayTargetAt(x, y);
+      if (trayHit !== null) {
+        setDropTargetProjectId(trayHit || null);
+        setDropTargetTrackIndex(draggedTrack.sourceIndex);
+        return;
+      }
+      setDropTargetProjectId(null);
       const elem = document.elementFromPoint(x, y);
       if (insideCubeOpen) {
         const rowElem = elem?.closest("[data-track-index]") as HTMLElement | null;
@@ -792,6 +814,23 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
       raf = requestAnimationFrame(loop);
       const pt = dragLastPtRef.current;
       if (!pt) return;
+      // Sobre la bandeja de proyectos: se desplaza de costado al acercarse a los bordes (no la lista)
+      const trayEl = document.querySelector<HTMLElement>(".track-move-tray-list");
+      if (trayEl) {
+        const tr = trayEl.getBoundingClientRect();
+        if (pt.y >= tr.top - 8 && pt.y <= tr.bottom + 8) {
+          const e2 = Math.min(70, tr.width * 0.18);
+          let dx = 0;
+          if (pt.x > tr.right - e2) dx = Math.ceil(Math.min(1, (pt.x - (tr.right - e2)) / e2) * 14);
+          else if (pt.x < tr.left + e2) dx = -Math.ceil(Math.min(1, (tr.left + e2 - pt.x) / e2) * 14);
+          if (dx) {
+            const before = trayEl.scrollLeft;
+            trayEl.scrollLeft = before + dx;
+            if (trayEl.scrollLeft !== before) hitTest(pt.x, pt.y);
+          }
+          return;
+        }
+      }
       const h = window.innerHeight;
       const sc = scrollerAt(pt.x, Math.min(h - 2, Math.max(2, pt.y)));
       // bordes de la lista visible (no de la ventana): si el puntero pasa el borde, va a toda velocidad
@@ -816,58 +855,12 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
       dragLastPtRef.current = { x, y };
       setDragPointer({ x, y });
 
-      // Acción B: Si está adentro del proyecto y arrastra hacia la izquierda de la tapa
-      // Salimos a la biblioteca de proyectos!
-      if (insideCubeOpen) {
-        const isDesktop = window.innerWidth > 720;
-        const leftThreshold = isDesktop ? 440 : 110;
-        const exitTriggerX = isDesktop ? 360 : 85;
-
-        // En celular arrastrar solo reordena adentro del proyecto
-        // (para mover a otro proyecto está "Mover a otro proyecto" en los 3 puntitos)
-        if (isDesktop && x < leftThreshold) {
-          setIsOverLeftExitPortal(true);
-        } else {
-          setIsOverLeftExitPortal(false);
-        }
-
-        if (isDesktop && x < exitTriggerX) {
-          sfx.close();
-          setInsideCubeOpen(false);
-          setIsOverLeftExitPortal(false);
-          return;
-        }
-
-        // Si sigue dentro de la lista de pistas, detectar índice de destino para reordenar
-        const elem = document.elementFromPoint(x, y);
-        const rowElem = elem?.closest("[data-track-index]") as HTMLElement | null;
-        if (rowElem) {
-          const idx = Number(rowElem.getAttribute("data-track-index"));
-          if (!isNaN(idx)) {
-            setDropTargetTrackIndex(idx);
-          }
-        }
-      } else {
-        // Afuera en la biblioteca de proyectos:
-        // Detectar proyecto bajo el puntero
-        const elem = document.elementFromPoint(x, y);
-        const projectElem = elem?.closest("[data-project-id]") as HTMLElement | null;
-        if (projectElem) {
-          const targetId = projectElem.getAttribute("data-project-id");
-          if (targetId && targetId !== draggedTrack.sourceProjectId) {
-            setDropTargetProjectId(targetId);
-          } else {
-            setDropTargetProjectId(null);
-          }
-        } else {
-          setDropTargetProjectId(null);
-        }
-      }
+      hitTest(x, y);
     };
 
     const handleWindowPointerUp = () => {
-      if (!insideCubeOpen && dropTargetProjectId && dropTargetProjectId !== draggedTrack.sourceProjectId) {
-        handleTransferTrackToProject(draggedTrack.sourceProjectId, draggedTrack.track.id, dropTargetProjectId);
+      if (dropTargetProjectId && dropTargetProjectId !== draggedTrack.sourceProjectId) {
+        moveTrackTo(draggedTrack.sourceProjectId, draggedTrack.track.id, dropTargetProjectId);
       } else if (insideCubeOpen && dropTargetTrackIndex !== null && dropTargetTrackIndex !== draggedTrack.sourceIndex) {
         handleReorderTracks(draggedTrack.sourceProjectId, draggedTrack.sourceIndex, dropTargetTrackIndex);
       } else {
@@ -882,7 +875,6 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
       setDraggedTrack(null);
       setDropTargetTrackIndex(null);
       setDropTargetProjectId(null);
-      setIsOverLeftExitPortal(false);
     };
 
     window.addEventListener("pointermove", handleWindowPointerMove, { passive: false });
@@ -5602,16 +5594,6 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                             </div>
                           )}
                           
-                        {draggedTrack && (
-                          <div
-                            className={`inspector-drag-left-portal mobile ${
-                              isOverLeftExitPortal ? "is-hovered" : ""
-                            }`}
-                          >
-                            <span className="left-portal-arrow">‹</span>
-                            <span className="left-portal-title">Llevá acá para proyectos</span>
-                          </div>
-                        )}
                         {activeProject.tracks
                           .filter((t) => {
                             if (!projectSearchQuery.trim()) return true;
@@ -5894,17 +5876,6 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
 
                       {/* ==================== SPLIT PRINCIPAL: VINILO A LA IZQUIERDA + TÍTULO Y TRACKS A LA DERECHA ==================== */}
                       <div className="inspector-split">
-                        {draggedTrack && (
-                          <div
-                            className={`inspector-drag-left-portal ${
-                              isOverLeftExitPortal ? "is-hovered" : ""
-                            }`}
-                          >
-                            <span className="left-portal-arrow">‹</span>
-                            <span className="left-portal-title">Llevá acá para proyectos</span>
-                            <small className="left-portal-sub">Soltá en otro proyecto</small>
-                          </div>
-                        )}
                         <DiscSpinner3D
                           project={activeProject}
                           currentTrackId={currentTrack.id}
@@ -8130,11 +8101,8 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           type="button"
                           className="move-sheet-item"
                           onClick={() => {
-                            handleTransferTrackToProject(moveTrackSheet.sourceProjectId, moveTrackSheet.track.id, p.id);
+                            moveTrackTo(moveTrackSheet.sourceProjectId, moveTrackSheet.track.id, p.id);
                             setMoveTrackSheet(null);
-                            const key = Date.now();
-                            setMoveToast({ key, title: p.title, coverUrl: p.coverUrl, c1: p.c1, c2: p.c2 });
-                            window.setTimeout(() => setMoveToast((cur) => (cur?.key === key ? null : cur)), 2800);
                           }}
                         >
                           <span
@@ -8200,41 +8168,58 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
         </button>
       )}
 
-      {/* ==================== PROXY FLOTANTE CON FORCEFIELD FACHERO ==================== */}
+      {/* ==================== ARRASTRAR UN TRACK: bandeja de proyectos arriba + tarjeta que sigue al dedo ==================== */}
+      {draggedTrack && insideCubeOpen && (() => {
+        const targets = myProjects.filter((p) => p.id !== draggedTrack.sourceProjectId && p.id !== LIKED_PROJECT_ID);
+        const over = targets.find((p) => p.id === dropTargetProjectId);
+        return (
+          <div className="track-move-tray" role="region" aria-label="Mover a otro proyecto">
+            <span className="track-move-tray-title">
+              {targets.length === 0
+                ? "No tenés otros proyectos"
+                : over
+                ? <>Soltá para mover a <b>{over.title}</b></>
+                : "Llevalo a otro proyecto"}
+            </span>
+            {targets.length > 0 && (
+              <div className="track-move-tray-list">
+                {targets.map((p) => (
+                  <div
+                    key={p.id}
+                    data-move-target-id={p.id}
+                    className={`track-move-target ${dropTargetProjectId === p.id ? "is-over" : ""}`}
+                  >
+                    <span
+                      className="track-move-target-cover"
+                      style={{
+                        background: p.coverUrl
+                          ? `url(${p.coverUrl}) center / cover no-repeat`
+                          : `linear-gradient(135deg, ${p.c1} 0%, ${p.c2} 100%)`,
+                      }}
+                    />
+                    <small>{p.title}</small>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
       {draggedTrack && (
         <div
-          className="track-forcefield-floating-proxy"
-          style={{
-            transform: `translate3d(${dragPointer.x}px, ${dragPointer.y}px, 0px) translate(-50%, -50%) rotate(2.4deg)`,
-          }}
+          className={`track-drag-proxy ${dropTargetProjectId ? "is-over-target" : ""}`}
+          style={{ transform: `translate3d(${dragPointer.x}px, ${dragPointer.y}px, 0) translate(-50%, 26px)` }}
         >
-          <div className="forcefield-aura-ring" />
-          <div className="forcefield-card">
-            <div className="forcefield-thumb">
-              <img decoding="async"
-                src={
-                  draggedTrack.track.coverUrl ||
-                  activeProject?.coverUrl ||
-                  "/covers/chickennugget.png"
-                }
-                alt=""
-              />
-              <span className="forcefield-energy-badge">⚡</span>
-            </div>
-            <div className="forcefield-info">
-              <b>{draggedTrack.track.title}</b>
-              <span>
-                {draggedTrack.track.artist} · {draggedTrack.track.bpm} BPM · {draggedTrack.track.key}
-              </span>
-            </div>
-            <div className="forcefield-status-chip">
-              {insideCubeOpen
-                ? "Arrastrá a la izq. para proyectos"
-                : dropTargetProjectId
-                ? "Soltá para agregar ✓"
-                : "Soltá en un proyecto"}
-            </div>
-          </div>
+          <span
+            className="track-drag-proxy-cover"
+            style={{
+              background: `url(${draggedTrack.track.coverUrl || activeProject?.coverUrl || "/covers/chickennugget.png"}) center / cover no-repeat`,
+            }}
+          />
+          <span className="track-drag-proxy-info">
+            <b>{draggedTrack.track.title}</b>
+            <small>{draggedTrack.track.artist} · {draggedTrack.track.bpm} BPM</small>
+          </span>
         </div>
       )}
     </div>

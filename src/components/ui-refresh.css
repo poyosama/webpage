@@ -2703,3 +2703,109 @@ html:root body .filmstrip-caption .track-artist-link-btn {
   html:root body .perf-modal-layer,
   html:root body .perf-player { height: 100dvh !important; min-height: 0 !important; max-height: 100dvh !important; }
 }
+
+/* ==================== ARRASTRAR UN TRACK ====================
+   Bandeja de proyectos arriba (soltás el track en una tapa y se mueve) + tarjeta simple que sigue al dedo. */
+.track-move-tray {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 50%;
+  translate: -50% 0;
+  width: min(720px, calc(100vw - 24px));
+  z-index: 100400;
+  padding: 10px 10px 8px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface, #18181b) 94%, transparent);
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  animation: tbTrayIn 0.22s var(--ease-out, ease-out) both;
+  user-select: none;
+  -webkit-user-select: none;
+}
+@keyframes tbTrayIn {
+  from { opacity: 0; transform: translateY(-14px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.track-move-tray-title {
+  display: block;
+  padding: 0 4px 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-secondary, rgba(255, 255, 255, 0.7));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track-move-tray-title b { color: var(--ink, #fff); }
+.track-move-tray-list {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 2px 4px;
+}
+.track-move-tray-list::-webkit-scrollbar { display: none; }
+.track-move-target {
+  flex: 0 0 auto;
+  width: 74px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 4px;
+  border-radius: 14px;
+  transition: background-color 0.15s ease, scale 0.18s var(--ease-spring, ease);
+}
+.track-move-target-cover {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--line, rgba(255, 255, 255, 0.12));
+  transition: box-shadow 0.15s ease;
+}
+.track-move-target small {
+  width: 100%;
+  font-size: 0.66rem;
+  text-align: center;
+  color: var(--ink-secondary, rgba(255, 255, 255, 0.7));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track-move-target.is-over {
+  background: var(--accent-red-soft, rgba(225, 29, 72, 0.14));
+  scale: 1.08;
+}
+.track-move-target.is-over .track-move-target-cover { box-shadow: 0 0 0 2px var(--accent-red, #e11d48); }
+.track-move-target.is-over small { color: var(--ink, #fff); font-weight: 600; }
+
+.track-drag-proxy {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100500;
+  pointer-events: none;
+  will-change: transform;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 240px;
+  padding: 7px 14px 7px 7px;
+  border-radius: 14px;
+  background: var(--surface, #18181b);
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.55);
+}
+.track-drag-proxy > * { transition: scale 0.18s var(--ease-spring, ease); }
+.track-drag-proxy.is-over-target > * { scale: 0.92; }
+.track-drag-proxy.is-over-target { border-color: var(--accent-red, #e11d48); }
+.track-drag-proxy-cover { width: 38px; height: 38px; border-radius: 8px; flex-shrink: 0; }
+.track-drag-proxy-info { display: flex; flex-direction: column; min-width: 0; }
+.track-drag-proxy-info b, .track-drag-proxy-info small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track-drag-proxy-info b { font-size: 0.84rem; color: var(--ink, #fff); }
+.track-drag-proxy-info small { font-size: 0.7rem; color: var(--ink-secondary, rgba(255, 255, 255, 0.65)); }
+@media (max-width: 720px) {
+  .track-drag-proxy { max-width: 200px; }
+}
