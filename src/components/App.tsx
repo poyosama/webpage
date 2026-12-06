@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useDragControls, useMotionValue, useTransform, animate } from "framer-motion";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import PullToRefresh from "./PullToRefresh";
 import { playClock, usePlayClock } from "@/lib/playClock";
@@ -574,6 +574,23 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   const [projectSearchQuery, setProjectSearchQuery] = useState<string>("");
   const [projectMenuOpen, setProjectMenuOpen] = useState<boolean>(false);
   const [mobileTrackMenuId, setMobileTrackMenuId] = useState<string | null>(null);
+  // ¿El menú de los 3 puntitos se abre para arriba? Se decide midiendo el lugar que queda abajo
+  // (hasta el mini reproductor), así nunca queda tapado ni estira la página
+  const [mobileTrackMenuUp, setMobileTrackMenuUp] = useState(false);
+  useLayoutEffect(() => {
+    if (!mobileTrackMenuId) return;
+    const menu = document.querySelector<HTMLElement>(".untitled-track-inline-menu");
+    const row = menu?.parentElement;
+    if (!menu || !row) return;
+    const r = row.getBoundingClientRect();
+    const h = menu.offsetHeight + 12;
+    const dock = document.querySelector<HTMLElement>(".ios-mini-player-dock");
+    const bottomLimit = Math.min(window.innerHeight, dock ? dock.getBoundingClientRect().top : window.innerHeight) - 8;
+    const spaceBelow = bottomLimit - r.bottom;
+    const spaceAbove = r.top - 70; // la barra de arriba
+    const up = spaceBelow < h && spaceAbove > spaceBelow;
+    setMobileTrackMenuUp((prev) => (prev === up ? prev : up));
+  }, [mobileTrackMenuId]);
   // El menú de los 3 puntitos flota arriba de los tracks: tocar afuera lo cierra
   useEffect(() => {
     if (!mobileTrackMenuId) return;
@@ -5607,11 +5624,10 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                               t.key.toLowerCase().includes(q)
                             );
                           })
-                          .map((t, idx, arr) => {
+                          .map((t, idx) => {
                             const isCurrent = currentTrack.id === t.id;
                             const menuOpen = mobileTrackMenuId === t.id;
-                            // en los últimos tracks el menú se abre hacia arriba (si no, lo tapa el reproductor)
-                            const menuUp = arr.length > 3 && idx >= arr.length - 2;
+                            const menuUp = menuOpen && mobileTrackMenuUp;
                             const isDragged = draggedTrack?.track.id === t.id;
                             const isDropBefore = dropTargetTrackIndex === idx && draggedTrack && draggedTrack.sourceIndex > idx;
                             const isDropAfter = dropTargetTrackIndex === idx && draggedTrack && draggedTrack.sourceIndex < idx;
@@ -5682,6 +5698,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         sfx.tap();
+                                        setMobileTrackMenuUp(false);
                                         setMobileTrackMenuId(menuOpen ? null : t.id);
                                       }}
                                     >
