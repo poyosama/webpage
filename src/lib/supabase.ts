@@ -144,8 +144,24 @@ const knownCloudTrackIds = new Map<string, Set<string>>();
 const IDB_NAME = "el_tablero_fast_cache_v1";
 const IDB_STORE = "kv";
 
+let fastIdbPromise: Promise<IDBDatabase | null> | null = null;
+/** Una sola conexión para toda la sesión (antes se abría la base en cada lectura/escritura) */
 function openFastIdb(): Promise<IDBDatabase | null> {
   if (typeof window === "undefined" || !("indexedDB" in window)) return Promise.resolve(null);
+  if (fastIdbPromise) return fastIdbPromise;
+  fastIdbPromise = openFastIdbOnce().then((db) => {
+    if (!db) fastIdbPromise = null;
+    else db.onclose = db.onversionchange = () => {
+      try {
+        db.close();
+      } catch {}
+      fastIdbPromise = null;
+    };
+    return db;
+  });
+  return fastIdbPromise;
+}
+function openFastIdbOnce(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
     try {
       const req = window.indexedDB.open(IDB_NAME, 1);
@@ -273,19 +289,53 @@ async function uploadToR2(filename: string, file: File | Blob, folder: string): 
         ? sub
         : folder.startsWith("tracks") || folder.startsWith("originals") ? "mp3" : folder.startsWith("videos") ? "mp4" : "jpg";
     }
-    const sign = await fetch("/api/r2/sign-upload", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ folder: folder.split("/")[0], ext }),
-    });
-    if (!sign.ok) return null;
-    const { uploadUrl, publicUrl } = (await sign.json()) as { uploadUrl: string; publicUrl: string };
-    const put = await fetch(uploadUrl, {
-      method: "PUT",
-      body: file,
-      headers: { "content-type": file.type || (folder === "tracks" ? "audio/mpeg" : "application/octet-stream") },
-    });
-    return put.ok ? publicUrl : null;
+    // Hasta 3 intentos (firma nueva cada vez): un corte de red a mitad de la subida ya no manda todo
+    // por el camino lento. Tiempo límite según el tamaño (mínimo ~40 KB/s) para no quedar colgado.
+    const limitMs = Math.max(30000, Math.min(20 * 60000, Math.ceil((file.size || 0) / (40 * 1024)) * 1000));
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const sign = await fetch("/api/r2/sign-upload", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+          body: JSON.stringify({ folder: folder.split("/")[0], ext }),
+        });
+        // sin R2 configurado o sin permiso: no insistir
+        if (sign.status === 503 || (sign.status >= 400 && sign.status < 500 && sign.status !== 408 && sign.status !== 429)) return null;
+        if (sign.ok) {
+          const { uploadUrl, publicUrl } = (await sign.json()) as { uploadUrl: string; publicUrl: string };
+          const ctl = new AbortController();
+          const timer = setTimeout(() => ctl.abort(), limitMs);
+          try {
+            const put = await fetch(uploadUrl, {
+              method: "PUT",
+              body: file,
+              signal: ctl.signal,
+              headers: { "content-type": file.type || (folder === "tracks" ? "audio/mpeg" : "application/octet-stream") },
+            });
+            if (put.ok) return publicUrl;
+            if (put.status >= 400 && put.status < 500 && put.status !== 408 && put.status !== 429) return null;
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+      } catch (err) {
+        console.warn(`R2 intento ${attempt}/3:`, err);
+      }
+      if (attempt < 3) {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          // sin conexión: esperar a que vuelva (máx. 60 s) en vez de quemar los intentos
+          await new Promise<void>((r) => {
+            const done = () => {
+              window.removeEventListener("online", done);
+              r();
+            };
+            window.addEventListener("online", done);
+            setTimeout(done, 60000);
+          });
+        } else await new Promise((r) => setTimeout(r, attempt * 1500));
+      }
+    }
+    return null;
   } catch (err) {
     console.warn("R2 upload falló, uso Supabase:", err);
     return null;
@@ -349,13 +399,57 @@ const KEEP_ORIGINALS = true;
 // Original (WAV/AIFF/FLAC) que se está subiendo por detrás, por URL del MP3 que suena
 const pendingOriginals = new Map<string, Promise<string | null>>();
 
+// Los originales (pesan 10 veces más que el MP3) suben de a uno y recién cuando no queda ningún MP3
+// subiendo: así no le sacan ancho de banda a lo que hace falta para poder escuchar.
+let streamUploadsActive = 0;
+let originalsChain: Promise<unknown> = Promise.resolve();
+const waitForStreamUploads = async () => {
+  for (let i = 0; i < 600 && streamUploadsActive > 0; i++) await new Promise((r) => setTimeout(r, 1000));
+};
+// Convertir a MP3 usa mucha memoria (el audio entero decodificado): de a 2 en compu, de a 1 en el celu
+let encodeSlots = typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ? 1 : 2;
+const encodeWaiters: (() => void)[] = [];
+async function withEncodeSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (encodeSlots <= 0) await new Promise<void>((r) => encodeWaiters.push(r));
+  else encodeSlots -= 1;
+  try {
+    return await fn();
+  } finally {
+    const next = encodeWaiters.shift();
+    if (next) next();
+    else encodeSlots += 1;
+  }
+}
+
+function originalExt(original: File | Blob): string {
+  const fromName = ((original as File).name || "").split(".").pop()?.toLowerCase() || "";
+  if (/^(wav|wave|aif|aiff|aifc|flac|alac|caf|mp3|m4a|ogg)$/.test(fromName)) return fromName;
+  const t = (original.type || "").toLowerCase();
+  if (t.includes("flac")) return "flac";
+  if (t.includes("aiff") || t.includes("aif")) return "aiff";
+  if (t.includes("mpeg") || t.includes("mp3")) return "mp3";
+  if (t.includes("mp4") || t.includes("m4a") || t.includes("aac")) return "m4a";
+  return "wav";
+}
+
 async function attachOriginalWhenReady(streamUrl: string, original: File | Blob) {
-  const ext = ((original as File).name || "").split(".").pop()?.toLowerCase() || "wav";
-  const name = `originals/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const job = uploadToStorageWithRetry(name, original, "originals", 3);
+  const name = `originals/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${originalExt(original)}`;
+  bumpUploads(1);
+  const job = (originalsChain = originalsChain
+    .catch(() => null)
+    .then(waitForStreamUploads)
+    .then(() => uploadToStorageWithRetry(name, original, "originals", 3))) as Promise<string | null>;
   pendingOriginals.set(streamUrl, job);
-  const originalUrl = await job;
-  if (!originalUrl) return;
+  let originalUrl: string | null = null;
+  try {
+    originalUrl = await job;
+  } finally {
+    bumpUploads(-1);
+  }
+  if (!originalUrl) {
+    pendingOriginals.delete(streamUrl);
+    return;
+  }
   // La fila del track puede guardarse después que termine esto: reintentar unos minutos
   for (let i = 0; i < 30; i++) {
     const { data, error } = await supabase
@@ -443,10 +537,19 @@ export async function uploadMediaToSupabase(
     // Audio pesado: se sube un MP3 de 192 kbps para escuchar (rápido con mala señal)
     // y el original por detrás para descargar
     if (folder === "tracks" && shouldTranscodeAudio(file as File)) {
-      const mp3 = await encodeAudioToMp3(file as File);
+      streamUploadsActive += 1;
+      let streamUrl: string | null = null;
+      let mp3: File | null = null;
+      try {
+        mp3 = await withEncodeSlot(() => encodeAudioToMp3(file as File));
+        if (mp3) {
+          const mp3Name = `tracks/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
+          streamUrl = await uploadToStorageWithRetry(mp3Name, mp3, "tracks", 3);
+        }
+      } finally {
+        streamUploadsActive -= 1;
+      }
       if (mp3) {
-        const mp3Name = `tracks/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
-        const streamUrl = await uploadToStorageWithRetry(mp3Name, mp3, "tracks", 3);
         if (streamUrl) {
           // Por ahora NO se guarda el WAV original (el plan gratis de Supabase se llena): solo el MP3.
           // Para volver a guardarlos, poner KEEP_ORIGINALS = true (ideal con almacenamiento sin costo de tráfico, ej. R2).
@@ -462,7 +565,14 @@ export async function uploadMediaToSupabase(
     const filename = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext.toLowerCase()}`;
 
     // 1. Intento robusto en Storage con reintentos
-    const storageUrl = await uploadToStorageWithRetry(filename, file, folder, 3);
+    const heavyStream = folder === "tracks" || folder === "videos";
+    if (heavyStream) streamUploadsActive += 1;
+    let storageUrl: string | null = null;
+    try {
+      storageUrl = await uploadToStorageWithRetry(filename, file, folder, 3);
+    } finally {
+      if (heavyStream) streamUploadsActive -= 1;
+    }
     if (storageUrl) {
       return storageUrl;
     }
@@ -472,15 +582,11 @@ export async function uploadMediaToSupabase(
       return await blobToDataUrl(file);
     }
 
-    // 3. Para archivos pesados de audio o video donde el bucket no respondió:
-    // Evitamos meter 30MB en texto Base64 dentro de Postgres para no colapsar la conexión
-    if (file.size > 4 * 1024 * 1024 && (folder === "tracks" || folder === "videos")) {
-      console.warn("Audio/video pesado sin bucket disponible, se preserva en cache local:", folder, file.size);
-      return null;
-    }
-
-    // Fallback a Data URL para audios cortos (<4MB) si Storage no está disponible
-    return await blobToDataUrl(file);
+    // 3. Audio o video que no se pudo subir: NUNCA va en base64 a la base (un tema de 4 MB son 5 MB de
+    // texto en una fila: guardar tarda una eternidad y después hay que bajarlo entero para escucharlo).
+    // Queda en este dispositivo y la sincronización lo reintenta.
+    console.warn("No se pudo subir (se reintenta):", folder, file.size);
+    return null;
   } catch (err) {
     console.warn("Error en uploadMediaToSupabase:", err);
     return null;
@@ -528,18 +634,6 @@ async function uploadTransient(url: string, folder: "covers" | "tracks" | "video
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
     const blob = await res.blob();
-
-    // Guardar copia local en IndexedDB si es audio para que nunca se pierda en recargas
-    if (folder === "tracks") {
-      try {
-        const buf = await blob.arrayBuffer();
-        if (buf && buf.byteLength > 0) {
-          void fastCacheSet(`blob_audio:${url}`, buf);
-        }
-      } catch {
-        // ignore
-      }
-    }
 
     result = await uploadMediaToSupabase(blob, folder);
   } catch (err) {
@@ -732,35 +826,75 @@ export async function resolveLosslessUrl(trackId: string): Promise<string | null
 /** Hidrata en segundo plano los audio_url de los proyectos sin bloquear la pantalla inicial. */
 export async function hydrateProjectsAudioInBackground(
   projects: Project[],
-  onAudioResolved: (trackId: string, audioUrl: string) => void
+  onAudioResolved: (found: Record<string, string>) => void
 ): Promise<void> {
+  // Antes: un pedido por track, de a uno, y un redibujo de toda la app por cada respuesta (con 500 tracks
+  // eran 500 idas al servidor y 500 redibujos al arrancar). Ahora: memoria → disco → UN pedido cada 150 tracks.
+  const want: { id: string; dbId: string }[] = [];
+  const found: Record<string, string> = {};
   for (const p of projects) {
     for (const t of p.tracks) {
+      const dbId = toDbId(t.id);
       if (t.customAudioUrl) {
-        const dbId = toDbId(t.id);
-        audioMemCache.set(dbId, t.customAudioUrl);
+        if (!isTransientUrl(t.customAudioUrl)) audioMemCache.set(dbId, t.customAudioUrl);
         continue;
       }
-      const url = await resolveTrackAudioUrl(t.id);
-      if (url) {
-        onAudioResolved(t.id, url);
+      const mem = audioMemCache.get(dbId);
+      if (mem) found[t.id] = mem;
+      else if (UUID_RE.test(dbId)) want.push({ id: t.id, dbId });
+    }
+  }
+  const missing: { id: string; dbId: string }[] = [];
+  await Promise.all(
+    want.map(async (w) => {
+      const disk = await fastCacheGet<string>(`audio3:${w.dbId}`);
+      if (disk) {
+        audioMemCache.set(w.dbId, disk);
+        found[w.id] = disk;
+      } else missing.push(w);
+    })
+  );
+  if (Object.keys(found).length) onAudioResolved({ ...found });
+  for (let i = 0; i < missing.length; i += 150) {
+    const chunk = missing.slice(i, i + 150);
+    try {
+      // (los pocos audios viejos guardados como data: dentro de la base no se traen acá: pesan MB cada uno)
+      const { data } = await supabase
+        .from("tracks")
+        .select("id, audio_url")
+        .in("id", Array.from(new Set(chunk.map((c) => c.dbId))))
+        .not("audio_url", "like", "data:%");
+      const byDb = new Map<string, string>();
+      for (const row of (data || []) as { id: string; audio_url: string | null }[]) {
+        const url = cleanUrl(row.audio_url);
+        if (!url) continue;
+        byDb.set(row.id, url);
+        audioMemCache.set(row.id, url);
+        void fastCacheSet(`audio3:${row.id}`, url);
       }
+      const batch: Record<string, string> = {};
+      for (const c of chunk) {
+        const u = byDb.get(c.dbId);
+        if (u) batch[c.id] = u;
+      }
+      if (Object.keys(batch).length) onAudioResolved(batch);
+    } catch {
+      // se resuelve al dar play
     }
   }
 }
 
-// ==================== DB: FETCH DE PERFILES DE LA COMUNIDAD ====================
-export async function purgeJaimeMartinezProfile(): Promise<void> {
+/** Borra del disco del navegador las copias de WAV que versiones viejas guardaban al subir (nunca se usaban) */
+export async function purgeOldAudioCopies(): Promise<void> {
+  const db = await openFastIdb();
+  if (!db) return;
   try {
-    await supabase
-      .from("profiles")
-      .delete()
-      .or("handle.ilike.%jm2100553%,name.ilike.%jaime martinez%");
-  } catch {
-    // ignore
-  }
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    tx.objectStore(IDB_STORE).delete(IDBKeyRange.bound("blob_audio:", "blob_audio:\uffff"));
+  } catch {}
 }
 
+// ==================== DB: FETCH DE PERFILES DE LA COMUNIDAD ====================
 export async function fetchCommunityProfilesFromSupabase(): Promise<ArtistProfile[]> {
   try {
     const cols = "id, name, handle, role, zone, crew, bio, color, stickers, avatar_url, created_at";
@@ -783,10 +917,7 @@ export async function fetchCommunityProfilesFromSupabase(): Promise<ArtistProfil
     const filteredRows = data.filter((row: any) => {
       const h = (row.handle || "").toLowerCase();
       const n = (row.name || "").toLowerCase();
-      if (h.includes("jm2100553") || n.includes("jaime martinez")) {
-        void supabase.from("profiles").delete().eq("id", row.id).then(() => {});
-        return false;
-      }
+      if (h.includes("jm2100553") || n.includes("jaime martinez")) return false;
       return true;
     });
 

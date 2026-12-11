@@ -41,7 +41,8 @@ import {
   supabase,
   fetchUserProjectsFromSupabase,
   fetchCommunityProfilesFromSupabase,
-  purgeJaimeMartinezProfile,
+  purgeOldAudioCopies,
+  hasTransientMedia,
   saveUserProfileToSupabase,
   saveProjectToSupabase,
   deleteTrackFromSupabase,
@@ -337,7 +338,8 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
 
   // Detección automática de enlaces de invitación (/invite/:code o ?invite=:code) + purga Jaime Martinez
   useEffect(() => {
-    void purgeJaimeMartinezProfile();
+    // limpieza única: copias de WAV que versiones viejas dejaban en el disco del navegador
+    setTimeout(() => void purgeOldAudioCopies(), 8000);
 
     let code = initialInviteCode;
     if (!code && typeof window !== "undefined") {
@@ -1207,7 +1209,20 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   }, [currentTrack, currentProject, isPlaying]);
 
   // Carga (o crea) el perfil de la cuenta + todos los proyectos en PARALELO (Stale-While-Revalidate)
-  const applySession = async (u: any, mounted: () => boolean, fresh: boolean) => {
+  // Al arrancar, la sesión llega por dos lados casi a la vez (getSession y el aviso de Supabase):
+  // sin esto se pedía TODO dos veces (perfil, proyectos, artistas, guardados, carpetas…).
+  const applySessionInflight = useRef<Record<string, Promise<void> | undefined>>({});
+  const applySession = (u: any, mounted: () => boolean, fresh: boolean): Promise<void> => {
+    if (!u?.id) return Promise.resolve();
+    const running = applySessionInflight.current[u.id];
+    if (running) return running;
+    const job = applySessionNow(u, mounted, fresh).finally(() => {
+      delete applySessionInflight.current[u.id];
+    });
+    applySessionInflight.current[u.id] = job;
+    return job;
+  };
+  const applySessionNow = async (u: any, mounted: () => boolean, fresh: boolean) => {
     if (!u || !mounted()) return;
     const startedAt = Date.now();
     // La identidad la arma la persona en el registro: no se importa nombre, handle ni foto de Google
@@ -1401,9 +1416,9 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
         }
 
         // Hidratar en segundo plano los audios desde IndexedDB / Supabase sin bloquear la UI
-        void hydrateProjectsAudioInBackground(visible, (trackId, audioUrl) => {
+        void hydrateProjectsAudioInBackground(visible, (found) => {
           if (!mounted()) return;
-          setCustomAudioMap((prev) => (prev[trackId] === audioUrl ? prev : { ...prev, [trackId]: audioUrl }));
+          setCustomAudioMap((prev) => ({ ...prev, ...found }));
         });
       }
       setCloudReady(true);
@@ -1463,9 +1478,9 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
               setSelectedProjectId(proj.id);
               setInsideCubeOpen(true);
               setCloudReady(true);
-              void hydrateProjectsAudioInBackground([proj], (trackId, audioUrl) => {
+              void hydrateProjectsAudioInBackground([proj], (found) => {
                 if (!alive) return;
-                setCustomAudioMap((prev) => (prev[trackId] === audioUrl ? prev : { ...prev, [trackId]: audioUrl }));
+                setCustomAudioMap((prev) => ({ ...prev, ...found }));
               });
               return;
             }
@@ -1489,9 +1504,9 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
               setSelectedProjectId(linked.id);
               setInsideCubeOpen(true);
             }
-            void hydrateProjectsAudioInBackground(visible, (trackId, audioUrl) => {
+            void hydrateProjectsAudioInBackground(visible, (found) => {
               if (!alive) return;
-              setCustomAudioMap((prev) => (prev[trackId] === audioUrl ? prev : { ...prev, [trackId]: audioUrl }));
+              setCustomAudioMap((prev) => ({ ...prev, ...found }));
             });
           }
         }
@@ -1644,6 +1659,35 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
       syncRunningRef.current = false;
     }
   };
+  // Subidas que fallaron (sin señal, servidor caído): el archivo sigue en este dispositivo mientras la
+  // página esté abierta, así que se reintenta solo al volver la conexión y cada tanto (antes quedaba
+  // el track sin audio hasta que tocaras algo del proyecto).
+  const uploadRetryRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    const retry = (force: boolean) => {
+      if (syncRunningRef.current || pendingUploadsCount() > 0) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const { projects: list, invites, meId } = syncLatestRef.current;
+      let any = false;
+      for (const p of list) {
+        if (!((meId && p.artistId === meId) || invites[p.id] === "edit") || !hasTransientMedia(p)) continue;
+        const tries = uploadRetryRef.current[p.id] || 0;
+        if (!force && tries >= 5) continue;
+        uploadRetryRef.current[p.id] = force ? 0 : tries + 1;
+        delete syncedSigRef.current[p.id];
+        any = true;
+      }
+      if (any) void runCloudSync();
+    };
+    const onOnline = () => retry(true);
+    window.addEventListener("online", onOnline);
+    const id = window.setInterval(() => retry(false), 45000);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     const hasEditInvite = Object.values(projectInvites).includes("edit");
     if (!cloudReady || (!googleConnected && !hasEditInvite)) return;
@@ -4192,7 +4236,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         }}
                       >
                         <img decoding="async"
-                          src="/covers/la-plaga.png"
+                          src="/covers/la-plaga.jpg"
                           alt="LA PLAGA"
                           className="collage-cover-thumb"
                         />
@@ -4212,7 +4256,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         }}
                       >
                         <img decoding="async"
-                          src="/covers/blablabla.png"
+                          src="/covers/blablabla.jpg"
                           alt="blablabla"
                           className="collage-cover-thumb"
                         />
@@ -4236,7 +4280,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         }}
                       >
                         <img decoding="async"
-                          src="/covers/perdon-la-demora.png"
+                          src="/covers/perdon-la-demora.jpg"
                           alt="PERDÓN LA DEMORA"
                           className="collage-cover-thumb"
                         />
@@ -4257,7 +4301,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         onClick={() => openRealBoardProject("ee40119d-ecc4-4cf2-908d-8997dbac82ff", "heyimloudd")}
                       >
                         <img decoding="async"
-                          src="https://txhrbfgejcwmmurriccw.supabase.co/storage/v1/object/public/el-tablero-media/covers/1794789101654-a6fzj3.png"
+                          src="/covers/jajajaqlacreo.jpg"
                           alt="jajajaqlacreo"
                           className="collage-cover-thumb"
                         />
@@ -4281,7 +4325,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         }}
                       >
                         <img decoding="async"
-                          src="/covers/chickennugget.png"
+                          src="/covers/chickennugget.jpg"
                           alt="chickenNugget"
                           className="collage-cover-thumb"
                         />
@@ -4301,7 +4345,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         }}
                       >
                         <img decoding="async"
-                          src="/covers/esto-es-estar-en-sonido.png"
+                          src="/covers/esto-es-estar-en-sonido.jpg"
                           alt="ESTO ES ESTAR EN SONIDO"
                           className="collage-cover-thumb"
                         />
@@ -4324,7 +4368,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         }}
                       >
                         <img decoding="async"
-                          src="/covers/ma7ias.png"
+                          src="/covers/ma7ias.jpg"
                           alt="#MA7IAS"
                           className="collage-cover-thumb"
                         />
@@ -4344,7 +4388,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         }}
                       >
                         <img decoding="async"
-                          src="/covers/love2hate.png"
+                          src="/covers/love2hate.jpg"
                           alt="Love2Hate"
                           className="collage-cover-thumb"
                         />
@@ -4364,7 +4408,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         }}
                       >
                         <img decoding="async"
-                          src="/covers/el-de-la-x.png"
+                          src="/covers/el-de-la-x.jpg"
                           alt="EL DE LA X"
                           className="collage-cover-thumb"
                         />
@@ -4888,7 +4932,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                             }}
                           >
                             <img decoding="async"
-                              src={sp.coverUrl || "/covers/perdon-la-demora.png"}
+                              src={sp.coverUrl || "/covers/perdon-la-demora.jpg"}
                               alt={sp.title}
                               className="saved-card-thumb"
                             />
@@ -8236,7 +8280,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
           <span
             className="track-drag-proxy-cover"
             style={{
-              background: `url(${draggedTrack.track.coverUrl || activeProject?.coverUrl || "/covers/chickennugget.png"}) center / cover no-repeat`,
+              background: `url(${draggedTrack.track.coverUrl || activeProject?.coverUrl || "/covers/chickennugget.jpg"}) center / cover no-repeat`,
             }}
           />
           <span className="track-drag-proxy-info">
