@@ -11,13 +11,18 @@ const isIOS =
 const isSafariWebKit =
   typeof navigator !== "undefined" && /Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox/.test(navigator.userAgent);
 
+// iPhone / Safari: el tema sale directo por el <audio>. Ahí NO se toca Web Audio mientras suena:
+// reanudar el motor en segundo plano falla ("Failed to start the audio device") y le corta el audio al tema.
+const needsWebAudio = !isIOS && !isSafariWebKit;
+
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
-      const c = ac();
-      if (c && c.state === "suspended" && virtualPlaying) {
-        c.resume().catch(() => {});
+      if (ctx && needsWebAudio && ctx.state === "suspended" && virtualPlaying) {
+        ctx.resume().catch(() => {});
       }
+      // pausado y con la app a la vista: soltar el audio para que otra app pueda sonar
+      if (!virtualPlaying) setAudioSessionType("ambient");
     }
   });
 }
@@ -168,6 +173,164 @@ function watchStuckEnd(el: HTMLAudioElement) {
   });
 }
 
+// ==================== LO QUE HACE EL SISTEMA (no la app) ====================
+// Una llamada, Siri, otra app que toma el audio, desenchufar los auriculares: el sistema pausa (y a veces
+// reanuda) el <audio> por su cuenta. La app se entera acá, así el botón de play y el widget de la pantalla
+// de bloqueo siempre dicen la verdad y "play" vuelve a sonar al primer toque.
+let externalStateCb: ((playing: boolean) => void) | null = null;
+let primeMuted = false;
+let retryCount = 0;
+let lastBpm = 120;
+let waitTimer: ReturnType<typeof setTimeout> | null = null;
+function isRealSrc(el: HTMLAudioElement) {
+  return Boolean(el.src) && el.src !== SILENT_WAV;
+}
+function markExternallyPaused(el: HTMLAudioElement) {
+  if (!virtualPlaying) return;
+  virtualPlaying = false;
+  lastProgressTick = 0;
+  if (!Number.isNaN(el.currentTime)) virtualCurrentSec = el.currentTime;
+  if (beatTimer !== null) {
+    clearInterval(beatTimer);
+    beatTimer = null;
+  }
+  // la sesión queda en "playback": así el play de la pantalla de bloqueo puede retomar
+  externalStateCb?.(false);
+}
+/** Volver a cargar el mismo archivo en el mismo punto (se cortó la red, cambió de wifi a datos, etc.) */
+function reloadAtPosition(el: HTMLAudioElement) {
+  const src = el.src;
+  const t = el.currentTime || virtualCurrentSec || 0;
+  retryCount += 1;
+  const resume = () => {
+    if (el.src !== src) return;
+    try {
+      if (t > 0) el.currentTime = t;
+    } catch {}
+    if (virtualPlaying) el.play().catch(() => {});
+  };
+  el.addEventListener("loadedmetadata", resume, { once: true });
+  try {
+    el.src = src;
+    el.load();
+  } catch {}
+  if (virtualPlaying) el.play().catch(() => {});
+}
+function watchSystem(el: HTMLAudioElement) {
+  el.addEventListener("pause", () => {
+    if (!virtualPlaying || !isRealSrc(el) || el.ended || nearEnd(el)) return;
+    const src = el.src;
+    setTimeout(() => {
+      if (el.paused && virtualPlaying && el.src === src && !el.ended) markExternallyPaused(el);
+    }, 250);
+  });
+  el.addEventListener("play", () => {
+    if (virtualPlaying || primeMuted || !isRealSrc(el) || el !== currentAudioEl) return;
+    // el sistema lo reanudó solo (terminó la llamada, volvieron los auriculares)
+    virtualPlaying = true;
+    endedConsumed = false;
+    lastProgressTick = performance.now();
+    holdSession();
+    startBeat(lastBpm, 0, false);
+    externalStateCb?.(true);
+  });
+  // Error de carga o de red: WAV → MP3 al toque; si no, reintentar en el mismo punto
+  el.addEventListener("error", () => {
+    if (!isRealSrc(el)) return;
+    if (losslessFallback.has(el.src)) {
+      armStall(el, 0);
+      return;
+    }
+    if (!virtualPlaying) return;
+    if (retryCount >= 3) {
+      markExternallyPaused(el);
+      return;
+    }
+    const src = el.src;
+    setTimeout(() => {
+      if (virtualPlaying && el.src === src) reloadAtPosition(el);
+    }, 600 + retryCount * 1200);
+  });
+  // Quedó "cargando" y no arranca más (típico al cambiar de red): recargar en el mismo punto
+  const clearWait = () => {
+    if (waitTimer) clearTimeout(waitTimer);
+    waitTimer = null;
+  };
+  const onWait = () => {
+    if (!virtualPlaying || !isRealSrc(el) || losslessFallback.has(el.src) || waitTimer) return;
+    const src = el.src;
+    const at = el.currentTime;
+    waitTimer = setTimeout(() => {
+      waitTimer = null;
+      if (!virtualPlaying || el.src !== src || el.paused) return;
+      if (el.currentTime !== at || el.readyState >= 3 || retryCount >= 3) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return; // sin red: esperar al "online"
+      reloadAtPosition(el);
+    }, 9000);
+  };
+  el.addEventListener("waiting", onWait);
+  el.addEventListener("stalled", onWait);
+  el.addEventListener("playing", () => {
+    clearWait();
+  });
+  el.addEventListener("timeupdate", () => {
+    if (waitTimer && !el.paused && el.readyState >= 3) clearWait();
+  });
+  el.addEventListener("loadstart", clearWait);
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", () => {
+      if (virtualPlaying && isRealSrc(el) && !el.paused && el.readyState < 3 && el === currentAudioEl) {
+        retryCount = 0;
+        reloadAtPosition(el);
+      }
+    });
+  }
+}
+
+function ensureAudioEl(): HTMLAudioElement {
+  if (!reusableAudioEl) {
+    reusableAudioEl = new Audio();
+    reusableAudioEl.crossOrigin = "anonymous";
+    reusableAudioEl.setAttribute("playsinline", "true");
+    reusableAudioEl.setAttribute("webkit-playsinline", "true");
+    reusableAudioEl.preload = "auto";
+    reusableAudioEl.addEventListener("ended", handleAudioElEnded);
+    watchLossless(reusableAudioEl);
+    watchStuckEnd(reusableAudioEl);
+    watchSystem(reusableAudioEl);
+  }
+  return reusableAudioEl;
+}
+
+/** play() con aviso: si el navegador no deja arrancar (sin toque), la app queda en pausa de verdad */
+function safePlay(el: HTMLAudioElement) {
+  const src = el.src;
+  const pr = el.play();
+  if (pr && typeof pr.catch === "function") {
+    pr.catch((err: unknown) => {
+      const name = (err as { name?: string } | null)?.name;
+      if (name === "NotAllowedError" && el.src === src && el.paused) markExternallyPaused(el);
+    });
+  }
+}
+
+let sessionIdleTimer: ReturnType<typeof setTimeout> | null = null;
+/** Al pausar: soltar el audio para otras apps, pero no con el celu bloqueado (ahí hay que poder retomar) */
+function releaseSessionSoon() {
+  if (sessionIdleTimer) clearTimeout(sessionIdleTimer);
+  sessionIdleTimer = setTimeout(() => {
+    sessionIdleTimer = null;
+    if (!virtualPlaying && typeof document !== "undefined" && document.visibilityState === "visible") {
+      setAudioSessionType("ambient");
+    }
+  }, 15000);
+}
+function holdSession() {
+  if (sessionIdleTimer) clearTimeout(sessionIdleTimer);
+  sessionIdleTimer = null;
+  setAudioSessionType("playback");
+}
+
 function handleAudioElEnded() {
   if (reusableAudioEl && reusableAudioEl.src === SILENT_WAV) return; // terminó el silencio de desbloqueo
   if (endedConsumed) return;
@@ -178,10 +341,13 @@ function handleAudioElEnded() {
     el.src = nextUpUrl;
     nextUpUrl = null;
     advancedNatively = true;
+    retryCount = 0;
     virtualCurrentSec = 0;
     lastProgressTick = performance.now();
     el.play().catch(() => {});
     endedCallback?.();
+    // si la app no lo adoptó (no debería pasar), que el próximo play no herede la marca
+    advancedNatively = false;
     return;
   }
   virtualPlaying = false;
@@ -267,7 +433,7 @@ function ac(): AudioContext | null {
       last = data[i];
     }
   }
-  if (ctx.state === "suspended") ctx.resume();
+  if (ctx.state === "suspended") ctx.resume().catch(() => {});
   return ctx;
 }
 
@@ -279,6 +445,74 @@ function hapticPulse(..._args: unknown[]) {
 function softBrush(..._args: unknown[]) {
   // Ruiditos de interacción UI desactivados por pedido del usuario
   return;
+}
+
+/** Pulso del tema (para las animaciones). `synth`: además suena el beat de los demos sin audio */
+function startBeat(bpm: number, rootFreq: number, synth: boolean) {
+  lastBpm = bpm;
+  if (beatTimer !== null) {
+    clearInterval(beatTimer);
+    beatTimer = null;
+  }
+  const stepMs = (60 / Math.max(68, Math.min(165, bpm)) / 2) * 1000;
+  let step = 0;
+  const scale = [1, 1.189, 1.335, 1.498, 1.782];
+  const tickStep = () => {
+    const audioCtx = synth && !currentAudioEl ? ac() : null;
+    const isHeavy808 = step % 16 === 0 || step % 16 === 6 || step % 16 === 10;
+    const isGhost808 = step % 16 === 3 || step % 16 === 14;
+    const isSnare = step % 8 === 4;
+    const isHat = step % 2 === 0 || step % 4 === 3;
+
+    if (isHeavy808 || isGhost808) {
+      const hitStrength = isHeavy808 ? (step % 16 === 0 ? 1.0 : 0.88) : 0.62;
+      beatEnergy = hitStrength;
+      subBassEnergy = hitStrength;
+      eightOhEightEnergy = Math.max(eightOhEightEnergy, hitStrength);
+      if (!currentAudioEl && synth && audioCtx && master && !muted) {
+        const t = audioCtx.currentTime;
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = "sine";
+        const glideDur = isHeavy808 ? 0.34 : 0.2;
+        o.frequency.setValueAtTime(rootFreq * (isHeavy808 ? 1.05 : 0.85), t);
+        o.frequency.exponentialRampToValueAtTime(36, t + glideDur);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.28 * hitStrength, t + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + glideDur + 0.04);
+        o.connect(g).connect(master);
+        if (analyserNode) g.connect(analyserNode);
+        if (subFilterNode) g.connect(subFilterNode);
+        o.start(t);
+        o.stop(t + glideDur + 0.05);
+      }
+    }
+    if (isSnare) {
+      beatEnergy = Math.max(beatEnergy, 0.72);
+      if (!currentAudioEl && synth) softBrush(1100, 0.045, 0.08);
+    }
+    if (isHat) {
+      highHatEnergy = 0.85;
+      if (!currentAudioEl && synth) softBrush(4200, 0.015, 0.03);
+    }
+    if (!currentAudioEl && synth && audioCtx && master && !muted && (step % 4 === 0 || step % 16 === 14)) {
+      const ratio = scale[(step / 2) % scale.length | 0];
+      const t = audioCtx.currentTime;
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = "triangle";
+      o.frequency.setValueAtTime(rootFreq * 2 * ratio, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.055, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+      o.connect(g).connect(master);
+      o.start(t);
+      o.stop(t + 0.26);
+    }
+    step = (step + 1) % 16;
+  };
+  tickStep();
+  beatTimer = window.setInterval(tickStep, stepMs);
 }
 
 let lastHover = 0;
@@ -452,25 +686,54 @@ export const sfx = {
    */
   primeAudio() {
     if (typeof window === "undefined") return;
-    setAudioSessionType("playback");
-    try {
-      ac()?.resume?.();
-    } catch {}
-    if (!reusableAudioEl) {
-      reusableAudioEl = new Audio();
-      reusableAudioEl.crossOrigin = "anonymous";
-      reusableAudioEl.setAttribute("playsinline", "true");
-      reusableAudioEl.setAttribute("webkit-playsinline", "true");
-      reusableAudioEl.preload = "auto";
-      reusableAudioEl.addEventListener("ended", handleAudioElEnded);
-      watchLossless(reusableAudioEl);
-      watchStuckEnd(reusableAudioEl);
+    holdSession();
+    if (needsWebAudio) {
+      try {
+        ac();
+      } catch {}
     }
-    const el = reusableAudioEl;
+    const el = ensureAudioEl();
     if (!el.paused) return; // ya está sonando: está desbloqueado
     if (!el.src || el.src === SILENT_WAV) el.src = SILENT_WAV;
+    else {
+      // quedó cargado el tema anterior: desbloquear en silencio (si no, se escucha un pedacito)
+      primeMuted = true;
+      el.muted = true;
+    }
     const pr = el.play();
     if (pr && typeof pr.then === "function") pr.then(() => {}).catch(() => {});
+  },
+  /** La app se entera cuando el sistema pausa o reanuda el audio por su cuenta */
+  setOnExternalState(cb: ((playing: boolean) => void) | null) {
+    externalStateCb = cb;
+  },
+  /** ¿El tema que sigue ya arrancó solo al terminar el anterior? (se consulta una sola vez) */
+  takeNativeAdvance() {
+    const v = advancedNatively;
+    advancedNatively = false;
+    return v;
+  },
+  /** El siguiente ya está sonando (cambio en el mismo "ended"): solo acomodar el estado, sin tocar el audio */
+  adoptNativeAdvance(bpm: number, durationSec = 174) {
+    virtualDurationSec = Math.max(15, durationSec || 174);
+    endedConsumed = false;
+    virtualPlaying = true;
+    lastProgressTick = performance.now();
+    holdSession();
+    const el = reusableAudioEl;
+    if (el) {
+      currentAudioEl = el;
+      el.loop = false;
+      el.muted = muted;
+      el.volume = volume;
+      applyAudioPlaybackRateAndPitch();
+      if (el.paused && !el.ended) safePlay(el);
+    }
+    startBeat(bpm, 0, false);
+  },
+  /** ¿El <audio> está sonando de verdad? */
+  isActuallyPlaying() {
+    return Boolean(currentAudioEl && !currentAudioEl.paused && isRealSrc(currentAudioEl));
   },
   /** Callback cuando termina el track (evento nativo `ended`) */
   setOnEnded(cb: (() => void) | null) {
@@ -533,7 +796,7 @@ export const sfx = {
     return this.getPlaybackState();
   },
   pauseGroove() {
-    setAudioSessionType("ambient"); // pausado: Spotify (u otra app) puede volver a sonar
+    releaseSessionSoon(); // pausado: Spotify (u otra app) puede volver a sonar
     if (currentAudioEl && !Number.isNaN(currentAudioEl.currentTime)) {
       virtualCurrentSec = currentAudioEl.currentTime;
       currentAudioEl.pause();
@@ -559,7 +822,8 @@ export const sfx = {
   ) {
     virtualDurationSec = Math.max(15, durationSec || 174);
     endedConsumed = false;
-    setAudioSessionType("playback");
+    advancedNatively = false;
+    holdSession();
     if (resetTime) {
       virtualCurrentSec = 0;
     }
@@ -572,7 +836,7 @@ export const sfx = {
     virtualPlaying = true;
     lastProgressTick = performance.now();
 
-    const c = ac();
+    const c = needsWebAudio ? ac() : null;
 
     const playNativeAudio = (audioUrl: string) => {
       let isSameSrc = false;
@@ -587,37 +851,27 @@ export const sfx = {
 
       if (currentAudioEl && isSameSrc) {
         currentAudioEl.loop = false;
+        primeMuted = false;
         currentAudioEl.muted = muted;
         currentAudioEl.volume = volume;
         applyAudioPlaybackRateAndPitch();
-        if (advancedNatively) {
-          // ya arrancó solo en el "ended": no volver a 0 (evita un saltito al principio del tema)
-          advancedNatively = false;
-        } else if (resetTime || currentAudioEl.ended) {
+        if (resetTime || currentAudioEl.ended) {
           currentAudioEl.currentTime = 0;
         } else if (virtualCurrentSec > 0 && !Number.isNaN(virtualCurrentSec) && currentAudioEl.paused) {
           currentAudioEl.currentTime = virtualCurrentSec;
         }
         if (currentAudioEl.paused) {
-          currentAudioEl.play().catch(() => {});
+          safePlay(currentAudioEl);
         }
       } else {
         if (currentAudioEl) {
           currentAudioEl.pause();
         }
-        if (!reusableAudioEl) {
-          reusableAudioEl = new Audio();
-          reusableAudioEl.crossOrigin = "anonymous";
-          reusableAudioEl.setAttribute("playsinline", "true");
-          reusableAudioEl.setAttribute("webkit-playsinline", "true");
-          reusableAudioEl.preload = "auto";
-          reusableAudioEl.addEventListener("ended", handleAudioElEnded);
-          watchLossless(reusableAudioEl);
-          watchStuckEnd(reusableAudioEl);
-        }
-        currentAudioEl = reusableAudioEl;
+        currentAudioEl = ensureAudioEl();
+        retryCount = 0;
         currentAudioEl.src = audioUrl;
         currentAudioEl.loop = false;
+        primeMuted = false;
         currentAudioEl.muted = muted;
         currentAudioEl.volume = volume;
         applyAudioPlaybackRateAndPitch();
@@ -640,7 +894,7 @@ export const sfx = {
             // Fallback si ya estaba conectado
           }
         }
-        currentAudioEl.play().catch(() => {});
+        safePlay(currentAudioEl);
       }
     };
 
@@ -655,68 +909,10 @@ export const sfx = {
       });
     }
 
-    const stepMs = (60 / Math.max(68, Math.min(165, bpm)) / 2) * 1000;
-    let step = 0;
-    const scale = [1, 1.189, 1.335, 1.498, 1.782];
-    const tickStep = () => {
-      const audioCtx = ac();
-      const isHeavy808 = step % 16 === 0 || step % 16 === 6 || step % 16 === 10;
-      const isGhost808 = step % 16 === 3 || step % 16 === 14;
-      const isSnare = step % 8 === 4;
-      const isHat = step % 2 === 0 || step % 4 === 3;
-
-      if (isHeavy808 || isGhost808) {
-        const hitStrength = isHeavy808 ? (step % 16 === 0 ? 1.0 : 0.88) : 0.62;
-        beatEnergy = hitStrength;
-        subBassEnergy = hitStrength;
-        eightOhEightEnergy = Math.max(eightOhEightEnergy, hitStrength);
-        if (!currentAudioEl && !customObjectUrl && audioCtx && master && !muted) {
-          const t = audioCtx.currentTime;
-          const o = audioCtx.createOscillator();
-          const g = audioCtx.createGain();
-          o.type = "sine";
-          const glideDur = isHeavy808 ? 0.34 : 0.2;
-          o.frequency.setValueAtTime(rootFreq * (isHeavy808 ? 1.05 : 0.85), t);
-          o.frequency.exponentialRampToValueAtTime(36, t + glideDur);
-          g.gain.setValueAtTime(0.0001, t);
-          g.gain.linearRampToValueAtTime(0.28 * hitStrength, t + 0.006);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + glideDur + 0.04);
-          o.connect(g).connect(master);
-          if (analyserNode) g.connect(analyserNode);
-          if (subFilterNode) g.connect(subFilterNode);
-          o.start(t);
-          o.stop(t + glideDur + 0.05);
-        }
-      }
-      if (isSnare) {
-        beatEnergy = Math.max(beatEnergy, 0.72);
-        if (!currentAudioEl && !customObjectUrl) softBrush(1100, 0.045, 0.08);
-      }
-      if (isHat) {
-        highHatEnergy = 0.85;
-        if (!currentAudioEl && !customObjectUrl) softBrush(4200, 0.015, 0.03);
-      }
-      if (!currentAudioEl && !customObjectUrl && audioCtx && master && !muted && (step % 4 === 0 || step % 16 === 14)) {
-        const ratio = scale[(step / 2) % scale.length | 0];
-        const t = audioCtx.currentTime;
-        const o = audioCtx.createOscillator();
-        const g = audioCtx.createGain();
-        o.type = "triangle";
-        o.frequency.setValueAtTime(rootFreq * 2 * ratio, t);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.055, t + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-        o.connect(g).connect(master);
-        o.start(t);
-        o.stop(t + 0.26);
-      }
-      step = (step + 1) % 16;
-    };
-    tickStep();
-    beatTimer = window.setInterval(tickStep, stepMs);
+    startBeat(bpm, rootFreq, !customObjectUrl);
   },
   stopGroove(reset = true) {
-    setAudioSessionType("ambient");
+    releaseSessionSoon();
     if (currentAudioEl && !Number.isNaN(currentAudioEl.currentTime)) {
       virtualCurrentSec = currentAudioEl.currentTime;
     }

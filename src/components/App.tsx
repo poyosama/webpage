@@ -1708,7 +1708,10 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
     };
   };
 
-  const playTrack = (track: Track, project: Project, openFull = false) => {
+  // Cada pedido de play tiene su número: si mientras se busca el audio de un tema el usuario toca otro,
+  // el primero ya no arranca (antes podía pisar al segundo y sonaba uno con la pantalla del otro).
+  const playReqRef = useRef(0);
+  const playTrack = (track: Track, project: Project, openFull = false, alreadyPlaying = false) => {
     if (keepContextRef.current) keepContextRef.current = false;
     else setPlayContext(null);
     if (remoteCtlRef.current.controlling) {
@@ -1736,6 +1739,13 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
     setCurrentProject(project);
     setIsPlaying(true);
     sfx.play();
+    const req = ++playReqRef.current;
+    if (alreadyPlaying) {
+      // el reproductor ya lo dejó sonando al terminar el anterior (segundo plano / celu bloqueado)
+      sfx.adoptNativeAdvance(track.bpm, track.durationSec);
+      if (openFull) setPlayerExpanded(true);
+      return;
+    }
     // si conviene el WAV y todavía no sabemos si este track lo tiene, se averigua antes de arrancar
     const hqUnknown = wantLossless() && hqAudioMap[track.id] === undefined && /^[0-9a-f-]{36}$/i.test(track.id);
     const knownAudio = hqUnknown ? undefined : pickAudio(track);
@@ -1757,6 +1767,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
         }
         if (hq) setHqAudioMap((prev) => ({ ...prev, [track.id]: hq }));
         if (hq && resolved) setLosslessFallback(hq, resolved);
+        if (req !== playReqRef.current) return; // ya se pidió otra cosa
         sfx.startGroove(
           track.bpm,
           track.audioFreq,
@@ -1777,6 +1788,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
     }
     if (!isPlaying) remoteCtlRef.current.claim();
     if (isPlaying) {
+      playReqRef.current += 1;
       setIsPlaying(false);
       sfx.pause();
       sfx.pauseGroove();
@@ -1802,10 +1814,12 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
           currentTrack.durationSec
         );
       } else {
+        const req = ++playReqRef.current;
         void resolveTrackAudioUrl(currentTrack.id).then((resolved) => {
           if (resolved) {
             setCustomAudioMap((prev) => ({ ...prev, [currentTrack.id]: resolved }));
           }
+          if (req !== playReqRef.current) return;
           sfx.resumeGroove(
             currentTrack.bpm,
             currentTrack.audioFreq,
@@ -2498,7 +2512,15 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   // Fin de track con el evento nativo `ended` (en iPhone los timers se congelan en segundo plano)
   useEffect(() => {
     sfx.setOnEnded(() => onTrackEndedRef.current());
-    return () => sfx.setOnEnded(null);
+    // El sistema pausó o reanudó el audio (llamada, otra app, auriculares): la pantalla lo refleja
+    sfx.setOnExternalState((playing) => {
+      if (remoteCtlRef.current.controlling) return;
+      setIsPlaying(playing);
+    });
+    return () => {
+      sfx.setOnEnded(null);
+      sfx.setOnExternalState(null);
+    };
   }, []);
 
   // Posición/duración para la barra del widget del Control Center / pantalla de bloqueo
@@ -2608,10 +2630,11 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   onTrackEndedRef.current = () => {
     // Lo planeado de antemano (es lo que el reproductor ya dejó sonando si cambió solo)
     const planned = nextPlanRef.current?.forTrackId === currentTrack.id ? nextPlanRef.current.plan : null;
+    const native = sfx.takeNativeAdvance();
     if (planned && planned.entry && planned.kind !== "repeat") {
       if (planned.kind === "queue") setUserQueue((q) => q.slice(1));
       if (planned.kind !== "project") keepContextRef.current = true;
-      playTrack(planned.entry.track, planned.entry.project, playerExpanded);
+      playTrack(planned.entry.track, planned.entry.project, playerExpanded, native);
       return;
     }
     if (repeatMode === "one") {
