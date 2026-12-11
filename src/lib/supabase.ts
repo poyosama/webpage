@@ -1854,6 +1854,59 @@ export async function fetchAdminUsers(): Promise<{ rows: AdminUserRow[]; error?:
   return error ? { rows: [], error: error.message } : { rows: (data || []) as AdminUserRow[] };
 }
 
+/** Números de cada usuario para el panel del admin (cuánto subió y cuánto lo escuchan) */
+export type AdminUserStats = {
+  user_id: string;
+  projects: number;
+  public_projects: number;
+  tracks: number;
+  tracks_with_audio: number;
+  tracks_lossless: number;
+  plays_received: number;
+  listeners: number;
+  plays_made: number;
+  likes_received: number;
+  followers: number;
+  last_upload: string | null;
+  first_upload: string | null;
+};
+export type AdminLibraryTrack = {
+  id: string;
+  title: string;
+  artist: string | null;
+  feat: string | null;
+  prod: string | null;
+  duration_sec: number | null;
+  created_at: string;
+  audio_url: string | null;
+  original_audio_url: string | null;
+  has_audio: boolean;
+  cover_url: string | null;
+  plays: number;
+  likes: number;
+};
+export type AdminLibraryProject = {
+  id: string;
+  title: string;
+  artist: string | null;
+  type: string | null;
+  visibility: string | null;
+  cover_url: string | null;
+  created_at: string;
+  updated_at: string | null;
+  tracks: AdminLibraryTrack[];
+};
+/** `missing`: todavía no se aplicó supabase/migration_admin_library.sql */
+export async function fetchAdminUsersStats(): Promise<{ rows: AdminUserStats[]; error?: string; missing?: boolean }> {
+  const { data, error } = await supabase.rpc("admin_users_stats");
+  if (error) return { rows: [], error: error.message, missing: error.code === "PGRST202" || /could not find the function|does not exist/i.test(error.message) };
+  return { rows: (data || []) as AdminUserStats[] };
+}
+export async function fetchAdminUserLibrary(userId: string): Promise<{ projects: AdminLibraryProject[]; error?: string }> {
+  const { data, error } = await supabase.rpc("admin_user_library", { p_user: userId });
+  return error ? { projects: [], error: error.message } : { projects: (data || []) as AdminLibraryProject[] };
+}
+
 /** Conectado = latido de hace menos de 2 minutos */
 export const ONLINE_MS = 2 * 60 * 1000;
 export const isOnline = (lastSeen: string | null | undefined) => Boolean(lastSeen && Date.now() - new Date(lastSeen).getTime() < ONLINE_MS);
