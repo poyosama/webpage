@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Track } from "@/lib/mock";
 import { supabase } from "@/lib/supabase";
+import { lockAudioSession } from "@/lib/sfx";
 import "./snippet-recorder.css";
 
 // Formato: vertical 1080×1920 (celu: historias/reels) u horizontal 1920×1080 (compu)
@@ -227,11 +228,62 @@ function pickMime(): { type: string; ext: string } {
   return { type: "", ext: "mp4" };
 }
 
-function setSession(type: "playback" | "play-and-record" | "ambient") {
+/**
+ * ¿En qué segundo del clip grabado arranca el fragmento? Se decodifica el audio del clip (el tema entra en la
+ * grabación junto con la cámara) y se busca dónde calzan los golpes del tema. Así el video queda en sincro aunque
+ * el celu tarde en arrancar a grabar (antes se suponía un valor fijo y en iPhone quedaba corrido).
+ */
+async function measureClipOffset(blob: Blob, song: AudioBuffer, segStart: number, ctx: BaseAudioContext): Promise<number | null> {
   try {
-    const s = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
-    if (s) s.type = type;
-  } catch {}
+    const ab = await blob.arrayBuffer();
+    const clip = await new Promise<AudioBuffer>((res, rej) => {
+      const p = ctx.decodeAudioData(ab, res, rej);
+      if (p && typeof (p as Promise<AudioBuffer>).then === "function") (p as Promise<AudioBuffer>).then(res, rej);
+    });
+    // golpes (subidas de energía) cada 10 ms
+    const onsets = (b: AudioBuffer, from: number, secs: number) => {
+      const sr = b.sampleRate;
+      const hop = Math.round(sr / 100);
+      const ch = b.getChannelData(0);
+      const ch2 = b.numberOfChannels > 1 ? b.getChannelData(1) : null;
+      const start = Math.floor(from * sr);
+      const frames = Math.max(0, Math.min(Math.floor(secs * 100), Math.floor((ch.length - start) / hop)));
+      const e = new Float32Array(frames);
+      for (let f = 0; f < frames; f++) {
+        let sum = 0;
+        const j0 = start + f * hop;
+        for (let j = j0; j < j0 + hop; j++) {
+          const x = ch2 ? (ch[j] + ch2[j]) * 0.5 : ch[j];
+          sum += x * x;
+        }
+        e[f] = Math.log(sum / hop + 1e-9);
+      }
+      const o = new Float32Array(frames);
+      for (let f = 1; f < frames; f++) o[f] = Math.max(0, e[f] - e[f - 1]);
+      return o;
+    };
+    const songLen = Math.min(5, song.duration - segStart);
+    const a = onsets(song, segStart, songLen);
+    const b = onsets(clip, 0, Math.min(clip.duration, songLen + 2.5));
+    const maxLag = Math.min(250, b.length - Math.floor(a.length * 0.6));
+    if (a.length < 100 || maxLag < 1) return null;
+    const scores = new Float32Array(maxLag + 1);
+    let best = 0;
+    for (let lag = 0; lag <= maxLag; lag++) {
+      let sc = 0;
+      const n = Math.min(a.length, b.length - lag);
+      for (let f = 0; f < n; f++) sc += a[f] * b[f + lag];
+      scores[lag] = sc;
+      if (sc > scores[best]) best = lag;
+    }
+    // que se destaque: el mejor tiene que ganarle claro al mejor de lejos (si no, no se confía)
+    let other = 0;
+    for (let lag = 0; lag <= maxLag; lag++) if (Math.abs(lag - best) > 6 && scores[lag] > other) other = scores[lag];
+    if (!(scores[best] > 0) || scores[best] < other * 1.12) return null;
+    return best / 100;
+  } catch {
+    return null;
+  }
 }
 
 function ellipsize(ctx: CanvasRenderingContext2D, text: string, max: number) {
@@ -353,10 +405,13 @@ export default function SnippetRecorder({
   const countTimer = useRef<number | null>(null);
 
 
-  // ---------- audio: bajar el tema, decodificar, armar el ruteo ----------
-  useEffect(() => {
-    let dead = false;
+  // ---------- audio: el ruteo (motor → parlantes + visualizer + grabación) ----------
+  // cámara encendida desde que se armó el motor: en iPhone abrir la cámara puede dejar el motor "sonando mudo"
+  const camGenRef = useRef(0);
+  const ctxCamGenRef = useRef(-1);
+  const buildAudioGraph = useCallback(() => {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const old = actxRef.current;
     const actx = new AC();
     actxRef.current = actx;
     const master = actx.createGain();
@@ -370,7 +425,49 @@ export default function SnippetRecorder({
     masterRef.current = master;
     analyserRef.current = analyser;
     recDestRef.current = recDest;
-    setSession("playback");
+    ctxCamGenRef.current = camGenRef.current;
+    // micrófono prendido: se vuelve a enchufar al motor nuevo
+    const mic = micStreamRef.current;
+    if (mic) {
+      try {
+        const node = actx.createMediaStreamSource(mic);
+        node.connect(recDest);
+        micNodeRef.current = node;
+      } catch {}
+    }
+    if (old && old !== actx) {
+      try {
+        srcRef.current?.stop();
+      } catch {}
+      srcRef.current = null;
+      segRef.current = null;
+      void old.close().catch(() => {});
+    }
+    return actx;
+  }, []);
+
+  /**
+   * Llamar AL TOQUE dentro del toque del usuario (play, grabar, armar). Si el motor de audio quedó parado,
+   * "interrumpido" (llamada, otra app, Siri) o de antes de abrir la cámara, se arma uno nuevo en el mismo toque:
+   * antes había que salir del grabador y volver a entrar para que se escuche el tema.
+   */
+  const ensureAudio = useCallback(() => {
+    lockAudioSession(micStreamRef.current ? "play-and-record" : "playback");
+    let actx = actxRef.current;
+    if (!actx) return null;
+    const st = actx.state as string;
+    const stale = ctxCamGenRef.current !== camGenRef.current;
+    const nothingPlaying = !srcRef.current && !recordingRef.current && phaseRef.current !== "rendering";
+    if (st === "closed" || st === "interrupted" || (stale && nothingPlaying)) actx = buildAudioGraph();
+    if (actx.state !== "running") void actx.resume().catch(() => {});
+    return actx;
+  }, [buildAudioGraph]);
+
+  // ---------- audio: bajar el tema y decodificarlo ----------
+  useEffect(() => {
+    let dead = false;
+    const actx = buildAudioGraph();
+    lockAudioSession("playback");
 
     (async () => {
       try {
@@ -424,15 +521,26 @@ export default function SnippetRecorder({
       }
     })();
 
+    // si el sistema corta el motor (llamada, otra app), el próximo toque lo levanta
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      lockAudioSession(micStreamRef.current ? "play-and-record" : "playback");
+      const c = actxRef.current;
+      if (c && c.state !== "running" && c.state !== "closed") void c.resume().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
     return () => {
       dead = true;
+      document.removeEventListener("visibilitychange", onVisible);
       try {
         srcRef.current?.stop();
       } catch {}
+      void actxRef.current?.close().catch(() => {});
       void actx.close().catch(() => {});
-      setSession("ambient");
+      lockAudioSession(null);
     };
-  }, [getAudioUrl]);
+  }, [getAudioUrl, buildAudioGraph]);
 
   // ---------- tapa (como blob, así el canvas no queda "manchado" y se puede grabar) ----------
   useEffect(() => {
@@ -475,6 +583,7 @@ export default function SnippetRecorder({
           audio: false,
         });
         camStreamRef.current = stream;
+        camGenRef.current += 1;
         facingRef.current = f;
         const v = videoRef.current;
         if (v) {
@@ -502,6 +611,10 @@ export default function SnippetRecorder({
     void startCamera("user");
     return () => stopCamera();
   }, [startCamera, stopCamera]);
+  // después de armar un video la cámara queda apagada: se prende sola al volver a grabar
+  useEffect(() => {
+    if (phase === "setup" && !camStreamRef.current) void startCamera(facingRef.current);
+  }, [phase, startCamera]);
 
   // flash: trasera = linterna (si el celu deja); frontal = luz de pantalla
   useEffect(() => {
@@ -527,7 +640,7 @@ export default function SnippetRecorder({
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
       micStreamRef.current = null;
       setMicOn(false);
-      setSession("playback");
+      lockAudioSession("playback");
       return;
     }
     try {
@@ -535,13 +648,10 @@ export default function SnippetRecorder({
         audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false },
       });
       micStreamRef.current = s;
-      setSession("play-and-record");
-      const node = actx.createMediaStreamSource(s);
-      const g = actx.createGain();
-      g.gain.value = 1;
-      node.connect(g);
+      lockAudioSession("play-and-record");
+      const node = (actxRef.current || actx).createMediaStreamSource(s);
       // solo a la grabación (no a los parlantes: si no, acopla)
-      if (recDestRef.current) g.connect(recDestRef.current);
+      if (recDestRef.current) node.connect(recDestRef.current);
       micNodeRef.current = node;
       setMicOn(true);
       flashToast("Micrófono activado · con auriculares queda mejor");
@@ -600,13 +710,13 @@ export default function SnippetRecorder({
   );
 
   const togglePreview = async () => {
-    const actx = actxRef.current;
-    if (!actx) return;
     if (previewing) {
       stopSegment();
       setPreviewing(false);
       return;
     }
+    const actx = ensureAudio();
+    if (!actx) return;
     await actx.resume().catch(() => {});
     const [a, b] = rangeRef.current;
     setPreviewing(true);
@@ -636,11 +746,14 @@ export default function SnippetRecorder({
       const ov = srcVideoRef.current;
       const v = ov?.el || videoRef.current;
       const mirror = ov ? ov.mirror : facingRef.current === "user";
+      const hasFrame = Boolean(v && v.readyState >= 2 && v.videoWidth);
+      // armando: si la toma no tiene cuadro justo ahora, se deja el anterior (antes pintaba negro = parpadeo)
+      if (ov && !hasFrame) return;
       ctx.fillStyle = "#050505";
       ctx.fillRect(0, 0, W, H);
 
       // cámara (cover)
-      if (v && v.readyState >= 2 && v.videoWidth) {
+      if (v && hasFrame) {
         const sc = Math.max(W / v.videoWidth, H / v.videoHeight);
         const dw = v.videoWidth * sc;
         const dh = v.videoHeight * sc;
@@ -890,21 +1003,34 @@ export default function SnippetRecorder({
         setPhase("setup");
         return;
       }
+      // La toma lleva también el tema (no se usa en el video final): sirve para medir dónde arrancó de verdad
+      const recDest = recDestRef.current;
+      const songTracks = recDest ? recDest.stream.getAudioTracks() : [];
+      const tries: (() => MediaRecorder)[] = [];
+      if (songTracks.length) {
+        const both = pickMime().type;
+        tries.push(() =>
+          new MediaRecorder(new MediaStream([...cam.getVideoTracks(), ...songTracks]), {
+            ...(both ? { mimeType: both } : {}),
+            videoBitsPerSecond: 6_000_000,
+            audioBitsPerSecond: 128_000,
+          })
+        );
+      }
       const mime = pickVideoMime();
-      let rec: MediaRecorder;
-      try {
-        rec = new MediaRecorder(new MediaStream(cam.getVideoTracks()), {
-          ...(mime ? { mimeType: mime } : {}),
-          videoBitsPerSecond: 6_000_000,
-        });
-      } catch {
+      tries.push(() => new MediaRecorder(new MediaStream(cam.getVideoTracks()), { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 6_000_000 }));
+      tries.push(() => new MediaRecorder(new MediaStream(cam.getVideoTracks())));
+      let rec: MediaRecorder | null = null;
+      for (const make of tries) {
         try {
-          rec = new MediaRecorder(new MediaStream(cam.getVideoTracks()));
-        } catch {
-          setErrorMsg("Este navegador no puede grabar video. Probá con Safari (iPhone) o Chrome (Android).");
-          setPhase("error");
-          return;
-        }
+          rec = make();
+          break;
+        } catch {}
+      }
+      if (!rec) {
+        setErrorMsg("Este navegador no puede grabar video. Probá con Safari (iPhone) o Chrome (Android).");
+        setPhase("error");
+        return;
       }
       const [segStart, segEnd] = rangeRef.current; // cada toma = el fragmento entero
       const lead = 0;
@@ -928,7 +1054,7 @@ export default function SnippetRecorder({
           }, 60);
         }, at);
       };
-      rec.onstop = () => {
+      rec.onstop = async () => {
         clipRecRef.current = null;
         if (job.cancel) {
           setPhase("setup");
@@ -941,10 +1067,17 @@ export default function SnippetRecorder({
           setPhase("setup");
           return;
         }
+        // dónde arrancó el tema en ESTA toma (medido), + lo que tarda el sonido en llegar a los oídos
+        // (con auriculares bluetooth son ~0,2 s: la persona se mueve con lo que escucha)
+        const song = bufferRef.current;
+        const measured = song && actxRef.current ? await measureClipOffset(blob, song, segStart - lead, actxRef.current) : null;
+        const ear = Math.min(0.4, Math.max(0, (actx as AudioContext & { outputLatency?: number }).outputLatency || 0));
+        const finalOffset = measured != null ? measured + lead + ear : offset + ear;
+        if (typeof window !== "undefined") (window as unknown as { __snrecOffsets?: unknown[] }).__snrecOffsets?.push({ i, measured, estimated: offset, ear });
         const next = [...clipsRef.current];
         while (next.length < clipCountRef.current) next.push(null);
         if (next[i]) URL.revokeObjectURL(next[i]!.url);
-        next[i] = { url: URL.createObjectURL(blob), offset, mirror };
+        next[i] = { url: URL.createObjectURL(blob), offset: finalOffset, mirror };
         setClips(next);
         clipsRef.current = next;
         const missing = next.findIndex((x) => !x);
@@ -990,30 +1123,49 @@ export default function SnippetRecorder({
       setPhase("rendering");
       setRenderPct(0);
       await actx.resume().catch(() => {});
+      // la cámara no se usa mientras se arma: apagarla libera al celu para decodificar y grabar fluido
+      stopCamera();
       box.innerHTML = "";
-      const vids = (list as Clip[]).map((cl) => {
+      const takes = list as Clip[];
+      const vids = takes.map((cl) => {
         const v = document.createElement("video");
         v.muted = true;
+        v.defaultMuted = true;
         v.playsInline = true;
         v.setAttribute("playsinline", "");
+        v.setAttribute("muted", "");
         v.preload = "auto";
         v.src = cl.url;
         box.appendChild(v);
         return v;
       });
-      await Promise.all(
-        vids.map(
-          (v) =>
-            new Promise<void>((res) => {
-              if (v.readyState >= 2) return res();
-              const done = () => res();
-              v.addEventListener("loadeddata", done, { once: true });
-              v.addEventListener("error", done, { once: true });
-              window.setTimeout(done, 5000);
-              v.load();
-            })
-        )
-      );
+      const waitFor = (v: HTMLVideoElement, ev: string, ms: number) =>
+        new Promise<void>((res) => {
+          const done = () => {
+            v.removeEventListener(ev, done);
+            res();
+          };
+          v.addEventListener(ev, done);
+          window.setTimeout(done, ms);
+        });
+      // iPhone no decodifica un video hasta que se le da play: se "despierta" cada toma (play → pausa)
+      // y se la deja parada en el arranque del fragmento. Antes algunas tomas no cargaban y se congelaban.
+      for (let i = 0; i < vids.length; i++) {
+        const v = vids[i];
+        if (v.readyState < 2) {
+          v.load();
+          await waitFor(v, "loadeddata", 5000);
+        }
+        try {
+          await v.play();
+        } catch {}
+        v.pause();
+        try {
+          v.currentTime = Math.max(0, takes[i].offset);
+        } catch {}
+        await waitFor(v, "seeked", 1500);
+        setRenderPct(-((i + 1) / vids.length)); // negativo = preparando
+      }
       const [a, b] = rangeRef.current;
       const rel = c.map((x) => x - a);
       const vStream = (canvas as HTMLCanvasElement & { captureStream: (fps?: number) => MediaStream }).captureStream(30);
@@ -1059,13 +1211,11 @@ export default function SnippetRecorder({
         setPhase("review");
       };
       const audioAt = actx.currentTime + 1.1;
-      const takes = list as Clip[];
       const segs = rel.length - 1;
       const saved = assignRef.current;
       const assign =
         saved.length === segs && saved.every((x) => x < takes.length) ? saved : shuffleAssign(segs, takes.length);
-      const prepared = new Array(segs).fill(false);
-      srcVideoRef.current = { el: vids[0], mirror: takes[0].mirror };
+      srcVideoRef.current = { el: vids[assign[0] ?? 0], mirror: takes[assign[0] ?? 0].mirror };
       const stopRec = () =>
         window.setTimeout(() => {
           try {
@@ -1076,36 +1226,63 @@ export default function SnippetRecorder({
       window.setTimeout(() => {
         if (!aborted && rec.state === "inactive") rec.start(250);
       }, Math.max(0, (audioAt - actx.currentTime) * 1000 - 15));
+      /*
+       * Todas las tomas son el fragmento entero, así que comparten la misma línea de tiempo: la toma j tiene que
+       * estar en (posición del tema + su offset). Suenan (mudas) solo la que se ve y la que viene, y la que viene
+       * arranca 0,6 s ANTES del corte, así en el corte ya está andando (antes arrancaba justo en el golpe y
+       * se veía congelada). Si una se atrasa se la empuja un poquito más rápida en vez de saltar (cada salto
+       * en iPhone era un congelamiento: el "talk talk talk").
+       */
+      const PREROLL = 0.6;
+      const lastSeek = new Array(vids.length).fill(-10);
+      let lastShown = assign[0] ?? 0;
       const tick = () => {
         raf = requestAnimationFrame(tick);
         const pos = actx.currentTime - audioAt;
         let k = 0;
         for (let i = 0; i < segs; i++) if (pos >= rel[i]) k = i;
-        // dejar lista la parte actual y la que sigue: su toma parada en el cuadro del corte
-        for (const sIdx of [k, k + 1]) {
-          if (sIdx >= segs || prepared[sIdx] || pos < rel[sIdx] - 1.0) continue;
-          const j = assign[sIdx];
-          if (sIdx !== k) vids[j].pause();
-          try {
-            vids[j].currentTime = Math.max(0, rel[sIdx] + takes[j].offset);
-          } catch {}
-          prepared[sIdx] = true;
-        }
-        const j = assign[k];
-        const v = vids[j];
-        if (pos >= rel[k] - 0.02) {
-          if (v.paused) void v.play().catch(() => {});
-          // si se corrió del tema, se acomoda
-          const target = pos + takes[j].offset;
-          if (!v.seeking && Math.abs(v.currentTime - target) > 0.2) {
+        const want = new Set<number>([assign[k]]);
+        if (k + 1 < segs && pos >= rel[k + 1] - PREROLL) want.add(assign[k + 1]);
+        const cur = assign[k];
+        const ready = (v: HTMLVideoElement) => v.readyState >= 2 && !v.seeking;
+        // si la toma nueva todavía no está lista, se sigue mostrando (y andando) la anterior un instante
+        const show = ready(vids[cur]) || !ready(vids[lastShown]) ? cur : lastShown;
+        if (show !== cur) want.add(lastShown);
+        else lastShown = cur;
+        const now = performance.now() / 1000;
+        for (let j = 0; j < vids.length; j++) {
+          const v = vids[j];
+          if (!want.has(j)) {
+            if (!v.paused) v.pause();
+            continue;
+          }
+          const target = Math.max(0, pos + takes[j].offset);
+          if (pos < -PREROLL) continue; // todavía no arrancó el tema
+          if (v.paused) {
+            if (Math.abs(v.currentTime - target) > 0.12 && now - lastSeek[j] > 0.5) {
+              try {
+                v.currentTime = target + 0.08; // + lo que tarda en arrancar
+              } catch {}
+              lastSeek[j] = now;
+            }
+            if (pos >= -0.05) void v.play().catch(() => {});
+            continue;
+          }
+          if (v.seeking) continue;
+          const drift = v.currentTime - target;
+          if (Math.abs(drift) > 0.45 && now - lastSeek[j] > 1.2) {
             try {
-              v.currentTime = target;
+              v.currentTime = target + 0.05;
             } catch {}
+            lastSeek[j] = now;
+            v.playbackRate = 1;
+          } else {
+            const rate = Math.abs(drift) < 0.03 ? 1 : Math.max(0.85, Math.min(1.2, 1 - drift * 1.6));
+            if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;
           }
         }
-        for (let o = 0; o < vids.length; o++) if (o !== j && !vids[o].paused) vids[o].pause();
-        const cur = srcVideoRef.current;
-        if (!cur || cur.el !== v) srcVideoRef.current = { el: v, mirror: takes[j].mirror };
+        const sv = srcVideoRef.current;
+        if (!sv || sv.el !== vids[show]) srcVideoRef.current = { el: vids[show], mirror: takes[show].mirror };
         setRenderPct(Math.max(0, Math.min(1, pos / (b - a))));
       };
       raf = requestAnimationFrame(tick);
@@ -1124,7 +1301,7 @@ export default function SnippetRecorder({
         }
       };
     },
-    [playSegment, stopSegment]
+    [playSegment, stopSegment, stopCamera]
   );
 
   const cancelCountdown = () => {
@@ -1149,8 +1326,9 @@ export default function SnippetRecorder({
   };
 
   const startTake = async () => {
-    const actx = actxRef.current;
-    if (!actx || !bufferRef.current) return;
+    if (!bufferRef.current) return;
+    const actx = ensureAudio();
+    if (!actx) return;
     await actx.resume().catch(() => {});
     stopSegment();
     setPreviewing(false);
@@ -1458,8 +1636,8 @@ export default function SnippetRecorder({
         )}
         {phase === "rendering" && (
           <div className="snrec-building">
-            <span>Armando el video… {Math.round(renderPct * 100)}%</span>
-            <i style={{ width: `${renderPct * 100}%` }} />
+            <span>{renderPct < 0 ? "Preparando los clips…" : `Armando el video… ${Math.round(renderPct * 100)}%`}</span>
+            <i style={{ width: `${Math.abs(renderPct) * 100}%` }} />
           </div>
         )}
         {phase === "countdown" && (
@@ -1734,7 +1912,10 @@ export default function SnippetRecorder({
 
         {phase === "setup" && allClips && (
           <div className="snrec-shutter-row">
-            <button type="button" className="snrec-pill" onClick={() => void renderClips(clips)}>
+            <button type="button" className="snrec-pill" onClick={() => {
+                ensureAudio();
+                void renderClips(clips);
+              }}>
               Armar video
             </button>
             <p className="snrec-hint">Tocá un clip de arriba para rehacerlo</p>

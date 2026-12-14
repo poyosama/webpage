@@ -558,17 +558,25 @@
 }
 
 /* ==================== MODO CLIPS ==================== */
+/* Las tomas mientras se arma el video. Tienen que estar "a la vista" para el iPhone (si son invisibles o
+   de 2 px, Safari las pausa o deja de decodificarlas y el video sale congelado): van atrás del canvas. */
 .snrec-clipbox {
   position: absolute;
-  width: 2px;
-  height: 2px;
+  left: 50%;
+  top: 50%;
+  width: 120px;
+  height: 120px;
+  transform: translate(-50%, -50%);
+  z-index: -1;
   overflow: hidden;
-  opacity: 0;
   pointer-events: none;
 }
 .snrec-clipbox video {
-  width: 2px;
-  height: 2px;
+  position: absolute;
+  inset: 0;
+  width: 120px;
+  height: 120px;
+  object-fit: cover;
 }
 .snrec-moderow {
   display: flex;

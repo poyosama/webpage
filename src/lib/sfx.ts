@@ -134,11 +134,24 @@ function watchLossless(el: HTMLAudioElement) {
 // ==================== SESIÓN DE AUDIO (iPhone): no cortar Spotify por un "tap" ====================
 // "ambient": los sonidos de la interfaz suenan sin cortar la música de otras apps.
 // "playback": cuando de verdad das play a un tema (toma el audio y sigue con el celu bloqueado).
-function setAudioSessionType(type: "ambient" | "playback") {
+type SessionType = "ambient" | "playback" | "play-and-record";
+function applySessionType(type: SessionType) {
   try {
     const a = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
     if (a && a.type !== type) a.type = type;
   } catch {}
+}
+// Mientras otra pantalla maneja su propio audio (el grabador de videos), el reproductor NO toca la sesión:
+// si la pasaba a "ambient", con el celu en silencio el tema del grabador sonaba "mudo".
+let sessionLock: Exclude<SessionType, "ambient"> | null = null;
+function setAudioSessionType(type: "ambient" | "playback") {
+  applySessionType(sessionLock || type);
+}
+/** El grabador toma la sesión de audio ("playback", o "play-and-record" con el micrófono); null la suelta */
+export function lockAudioSession(type: Exclude<SessionType, "ambient"> | null) {
+  sessionLock = type;
+  if (type) applySessionType(type);
+  else applySessionType(virtualPlaying ? "playback" : "ambient");
 }
 if (typeof navigator !== "undefined") setAudioSessionType("ambient");
 
