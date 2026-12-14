@@ -422,6 +422,14 @@ export default function SnippetRecorder({
     master.connect(actx.destination);
     master.connect(analyser);
     master.connect(recDest);
+    // fuente muda siempre prendida: si no, cuando termina un sonido la salida que se graba deja de mandar
+    // datos (Chrome) y la toma nunca arranca
+    try {
+      const keep = actx.createConstantSource();
+      keep.offset.value = 0;
+      keep.connect(recDest);
+      keep.start();
+    } catch {}
     masterRef.current = master;
     analyserRef.current = analyser;
     recDestRef.current = recDest;
