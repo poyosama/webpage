@@ -1423,7 +1423,7 @@ function computeInviteHash(input: string): string {
 
 /**
  * Genera el token verificable para un link de "Invitación al EP / Proyecto" estilo [untitled]:
- * - "listen": Solo escuchar (acceso a proyecto privado para escuchar, descargar y guardar en biblioteca)
+ * - "listen": Solo escuchar (acceso a proyecto privado para escuchar y guardar en biblioteca; sin descargar)
  * - "edit": Permitir editar el proyecto (acceso de colaborador para subir tracks, editar Key/BPM, portada, canvas, etc.)
  */
 export function makeProjectInviteToken(projectId: string, role: ProjectInviteRole): string {

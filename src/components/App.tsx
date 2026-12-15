@@ -3400,6 +3400,14 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   };
 
   const activeIsMine = Boolean(activeProject && meProfile.id && activeProject.artistId === meProfile.id);
+  // Descargar: solo dueño, coautores y "Puede editar" (del proyecto o del track). "Solo escuchar" = escuchar, nada más.
+  const canDownloadTrack = (projectId: string | null | undefined, trackId?: string) => {
+    if (trackId && trackInvites[trackId] === "edit") return true;
+    if (!projectId) return false;
+    if (projectInvites[projectId] === "edit") return true;
+    const owner = projects.find((p) => p.id === projectId)?.artistId;
+    return Boolean(meProfile.id && owner === meProfile.id);
+  };
   const activeInviteRole: ProjectInviteRole | null = activeProject ? projectInvites[activeProject.id] || null : null;
   const canEditActive = Boolean(activeProject && (activeIsMine || activeInviteRole === "edit"));
   const myProjects = projects.filter(
@@ -4607,7 +4615,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                     </svg>
                                   </a>
                                 )}
-                                {!isGuest && (
+                                {!isGuest && canDownloadTrack(proj.id, track.id) && (
                                 <button
                                   type="button"
                                   className="row-snippet-btn track-download-btn"
@@ -5761,6 +5769,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                     className={`untitled-track-inline-menu ${menuUp ? "is-up" : ""}`}
                                     onClick={(e) => e.stopPropagation()}
                                   >
+                                    {canDownloadTrack(activeProject?.id, t.id) && (
                                     <button
                                       type="button"
                                       className="untitled-track-menu-btn"
@@ -5781,6 +5790,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                       </svg>
                                       <span>Descargar audio</span>
                                     </button>
+                                    )}
                                     <button
                                       type="button"
                                       className="untitled-track-menu-btn"
@@ -6468,6 +6478,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                     <span className="meta-chip">{t.key}</span>
                                   </div>
                                   <div className="row-inline-actions">
+                                    {canDownloadTrack(activeProject?.id, t.id) && (
                                     <button
                                       type="button"
                                       className="row-icon-btn"
@@ -6485,6 +6496,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                     >
                                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11" /><polyline points="7 10 12 15 17 10" /><path d="M5 19h14" /></svg>
                                     </button>
+                                    )}
                                     <button
                                       type="button"
                                       className="row-icon-btn"
@@ -9618,8 +9630,8 @@ function InviteProjectModal({
               <h4>🎧 Solo escuchar</h4>
               <p>
                 {track
-                  ? "Quien abra este link puede escuchar y descargar SOLO este track (aunque el proyecto sea privado), pero no puede modificar nada."
-                  : `Quien abra este link de invitación al ${project.type} puede ver y escuchar el proyecto privado, descargar los tracks y guardarlo en su biblioteca, pero no puede modificar nada.`}
+                  ? "Quien abra este link puede escuchar SOLO este track (aunque el proyecto sea privado). No puede descargarlo ni modificar nada."
+                  : `Quien abra este link de invitación al ${project.type} puede ver y escuchar el proyecto privado y guardarlo en su biblioteca. No puede descargar los tracks ni modificar nada.`}
               </p>
             </div>
             <div className="invite-url-row">
@@ -9649,8 +9661,8 @@ function InviteProjectModal({
                 <h4>✏️ {track ? "Permitir editar este track" : "Permitir editar el proyecto"}</h4>
                 <p>
                   {track
-                    ? "Quien abra este link puede editar SOLO este track (nombre, feat, prod, Key y BPM). No ve ni toca el resto del proyecto."
-                    : `Quien abra este link entra con permisos para editar el ${scope}: puede subir tracks nuevos, editar Key y BPM, cambiar el Artwork o el Canvas y editar la info del proyecto.`}
+                    ? "Quien abra este link puede editar y descargar SOLO este track (nombre, feat, prod, Key y BPM). No ve ni toca el resto del proyecto."
+                    : `Quien abra este link entra con permisos para editar el ${scope}: puede subir tracks nuevos, editar Key y BPM, cambiar el Artwork o el Canvas, editar la info del proyecto y descargar los tracks.`}
                 </p>
               </div>
               <div className="invite-url-row">

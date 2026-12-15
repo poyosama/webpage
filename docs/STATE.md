@@ -32,7 +32,7 @@
 
 ## Datos / backend
 - Pases: `invite_codes` (cada pase vence solo a los 14 días de creado; generar nuevos no invalida los anteriores — **pendiente correr** `migration_invites_no_revoke.sql`; admin ilimitado = `invite_admins`), lógica en `src/lib/invites.ts` con fallback local.
-- Compartir: `project_shares` (token aleatorio, proyecto o track, listen/edit) + `project_members` (+ `is_coauthor` para colaboradores). RLS en `migration_sharing.sql` / `migration_collab.sql`.
+- Compartir: `project_shares` (token aleatorio, proyecto o track, listen/edit) + `project_members` (+ `is_coauthor` para colaboradores). RLS en `migration_sharing.sql` / `migration_collab.sql`. Descargar audio: solo dueño, coautores y "edit" (`canDownloadTrack` en `App.tsx`); "listen" solo escucha. Es un bloqueo de la interfaz: el audio igual viaja al navegador para sonar.
 - Privacidad: `projects.visibility` public/friends/private (is_public sincronizado por trigger); amigos = `is_friend_of(owner)`.
 - Seguidores: `follows` (seguidor→seguido); amigos = se siguen los dos; `social_lists(user)` devuelve amigo/seguidor/seguido.
 - Notificaciones (campanita en la barra, `NotificationBell.tsx`): `notifications` llenada por triggers de `track_likes`, `saved_projects` y `follows` (like/save/follow/friend); lectura vía RPC `my_notifications`. **Pendiente de correr:** `migration_notifications.sql` (al final de `APLICAR_TODO.sql`); sin ella la campanita no aparece.
