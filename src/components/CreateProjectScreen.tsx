@@ -16,6 +16,7 @@ import {
 import { sfx } from "@/lib/sfx";
 import { analyzeAudioFile } from "@/lib/audioAnalysis";
 import "./create-project.css";
+import { useCoverCrop } from "./CoverCropper";
 
 const display = Unbounded({ subsets: ["latin"], weight: ["800"], display: "swap" });
 
@@ -282,11 +283,15 @@ export default function CreateProjectScreen({
 
   const type = detectType(uploadedTracks.length);
 
+  const coverCrop = useCoverCrop();
   const handleCoverFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    sfx.drop();
-    setCoverUrl(URL.createObjectURL(file));
+    coverCrop.pick(file, (url) => {
+      sfx.drop();
+      setCoverUrl(url);
+    });
   };
 
   const makeTracks = async (files: File[], startIdx: number): Promise<Track[]> => {
@@ -397,6 +402,7 @@ export default function CreateProjectScreen({
 
   return (
     <section className="cp-page">
+      {coverCrop.cropper}
       <div className="cp-stage" aria-hidden>
         <Canvas
           camera={{ position: [0, 0, 5.2], fov: 40 }}

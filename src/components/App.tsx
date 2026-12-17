@@ -103,6 +103,7 @@ import {
 } from "@/lib/invites";
 import { InviteFriendsModal, WelcomeInviteModal } from "./InviteFriendsModal";
 import { analyzeAudioFile, downloadTrackAudio } from "@/lib/audioAnalysis";
+import { useCoverCrop } from "./CoverCropper";
 import OnboardingScreen from "./OnboardingScreen";
 import NotificationBell from "./NotificationBell";
 import "./board-polish.css";
@@ -483,6 +484,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
   // Modales: Editar Track, Editar Proyecto, Editar Perfil y Login/Register con Google
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const coverCrop = useCoverCrop(); // recorte cuadrado al cambiar la portada
   const [editProfileOpen, setEditProfileOpen] = useState<boolean>(false);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [profileSettingsOpen, setProfileSettingsOpen] = useState<boolean>(false);
@@ -5327,10 +5329,8 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                     onChange={(e) => {
                                       const f = e.target.files?.[0];
                                       if (f) {
-                                        handleUpdateProjectCover(
-                                          activeProject.id,
-                                          URL.createObjectURL(f)
-                                        );
+                                        const pid = activeProject.id;
+                                        coverCrop.pick(f, (url) => handleUpdateProjectCover(pid, url));
                                         setProjectMenuOpen(false);
                                         e.target.value = "";
                                       }
@@ -6162,10 +6162,8 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                                               onChange={(e) => {
                                                 const f = e.target.files?.[0];
                                                 if (f) {
-                                                  handleUpdateProjectCover(
-                                                    activeProject.id,
-                                                    URL.createObjectURL(f)
-                                                  );
+                                                  const pid = activeProject.id;
+                                                  coverCrop.pick(f, (url) => handleUpdateProjectCover(pid, url));
                                                   setProjectMenuOpen(false);
                                                   e.target.value = "";
                                                 }
@@ -7315,6 +7313,8 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
           />
         )}
       </AnimatePresence>
+
+      {coverCrop.cropper}
 
       {/* ==================== GRABADOR "GRABARME" ==================== */}
       {recordingTrack && (
@@ -8569,6 +8569,7 @@ function EditProjectModal({
   const [coverUrl, setCoverUrl] = useState<string | undefined>(project.coverUrl);
   const [zone, setZone] = useState(project.zone || "Mendoza");
   const [visualsBy, setVisualsBy] = useState(project.visualsBy === "2kolorstudio");
+  const coverCrop = useCoverCrop();
 
   return (
     <motion.div
@@ -8635,9 +8636,11 @@ function EditProjectModal({
                   accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) setCoverUrl(URL.createObjectURL(f));
+                    if (f) coverCrop.pick(f, setCoverUrl);
+                    e.target.value = "";
                   }}
                 />
+                {coverCrop.cropper}
               </div>
             </div>
           </label>
