@@ -21,12 +21,13 @@
   outline: 0;
   background: transparent;
   color: inherit;
-  font: 600 16px/1 inherit; /* 16px: iOS no hace zoom al enfocar */
   font-family: inherit;
+  font-size: 16px; /* 16px: iOS no hace zoom al enfocar */
+  font-weight: 500;
   -webkit-appearance: none;
   appearance: none;
 }
-.gsearch-bar input::placeholder { color: inherit; opacity: 0.72; }
+.gsearch-bar input::placeholder { color: inherit; opacity: 0.72; font-size: 14px; }
 .gsearch-bar input::-webkit-search-cancel-button { display: none; }
 .gsearch-clear { border: 0; background: none; color: inherit; opacity: 0.6; font-size: 0.9rem; padding: 8px 2px; cursor: pointer; }
 

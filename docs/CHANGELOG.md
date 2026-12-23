@@ -1,4 +1,5 @@
 # Changelog (lo más nuevo arriba · 1–3 líneas por cambio)
+- 2026-12-23 · Buscador del Inicio: "¿Qué querés escuchar?" más chico (14 px; lo que se escribe sigue en 16 para que el iPhone no haga zoom). `global-search.css`.
 - 2026-12-23 · Proyecto en el celu: el artista va siempre en su propio renglón (con títulos cortos se pegaba al lado del nombre). `album-view.css`.
 - 2026-12-23 · Mini reproductor: botones más grandes (40/44 px + zona de toque extra), destello y vibración al tocar, y errarle por poco ya no abre el reproductor grande. `App.tsx` (`.mini-controls`), `ui-refresh.css`. Tapa de "Tus me gusta": corazón plano, sin animación (`LIKED_COVER`).
 - 2026-12-23 · Segundo plano / celu bloqueado: reloj propio de fin de tema (si no llega "ended") y puente de silencio cuando el siguiente no estaba cargado, para que el sistema no congele la página. `src/lib/sfx.ts` (`watchStuckEnd`, `bridgeSilence`).
