@@ -28,6 +28,7 @@
   appearance: none;
 }
 .gsearch-bar input::placeholder { color: inherit; opacity: 0.72; font-size: 14px; }
+.gsearch-bar input:focus::placeholder { opacity: 0; }
 .gsearch-bar input::-webkit-search-cancel-button { display: none; }
 .gsearch-clear { border: 0; background: none; color: inherit; opacity: 0.6; font-size: 0.9rem; padding: 8px 2px; cursor: pointer; }
 
