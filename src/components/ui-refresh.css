@@ -2809,3 +2809,35 @@ html:root body .filmstrip-caption .track-artist-link-btn {
 @media (max-width: 720px) {
   .track-drag-proxy { max-width: 200px; }
 }
+
+/* ===== Mini reproductor: botones más grandes, zona de toque de 56 px y respuesta visible al tocar ===== */
+html:root body .ios-mini-player .mini-controls { gap: 10px !important; touch-action: manipulation; padding: 6px 2px; }
+html:root body .ios-mini-player .mini-btn,
+html:root body .ios-mini-player .mini-play-btn {
+  position: relative;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, background 0.15s ease !important;
+}
+html:root body .ios-mini-player .mini-btn { width: 40px !important; height: 40px !important; }
+html:root body .ios-mini-player .mini-play-btn { width: 44px !important; height: 44px !important; }
+html:root body .ios-mini-player .mini-btn svg { width: 17px; height: 17px; }
+html:root body .ios-mini-player .mini-play-btn svg { width: 17px; height: 17px; }
+/* zona de toque invisible más grande que el botón */
+html:root body .ios-mini-player .mini-btn::before,
+html:root body .ios-mini-player .mini-play-btn::before { content: ""; position: absolute; inset: -8px -5px; }
+html:root body .ios-mini-player .mini-btn:active { transform: scale(0.82) !important; background: color-mix(in srgb, currentColor 22%, transparent) !important; }
+html:root body .ios-mini-player .mini-play-btn:active { transform: scale(0.86) !important; }
+html:root body .ios-mini-player .mini-btn.is-tapped::after,
+html:root body .ios-mini-player .mini-play-btn.is-tapped::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  pointer-events: none;
+  animation: miniTapRing 0.38s ease-out forwards;
+}
+html:root body .ios-mini-player .mini-play-btn.is-tapped::after { border-color: var(--ink, #fff); }
+@keyframes miniTapRing { from { opacity: 0.7; transform: scale(1); } to { opacity: 0; transform: scale(1.55); } }

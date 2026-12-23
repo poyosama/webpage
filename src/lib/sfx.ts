@@ -180,6 +180,20 @@ function watchStuckEnd(el: HTMLAudioElement) {
   };
   el.addEventListener("waiting", () => setTimeout(check, 1200));
   el.addEventListener("stalled", () => setTimeout(check, 1200));
+  // Reloj propio: en los últimos 2 s se agenda una revisión para cuando el tema ya tendría que haber
+  // terminado. Si "ended" no llegó (pasa con el celu bloqueado), se da por terminado igual.
+  let endTimer: ReturnType<typeof setTimeout> | null = null;
+  el.addEventListener("timeupdate", () => {
+    if (endTimer || !virtualPlaying || endedConsumed || !isRealSrc(el) || !nearEnd(el)) return;
+    const src = el.src;
+    const left = Math.max(0, el.duration - el.currentTime) / (el.playbackRate || 1);
+    endTimer = setTimeout(() => {
+      endTimer = null;
+      if (!virtualPlaying || endedConsumed || el.src !== src || !nearEnd(el)) return;
+      if (!el.ended && !el.paused && el.readyState < 3) return; // está cargando el final: esperar
+      handleAudioElEnded();
+    }, left * 1000 + 900);
+  });
   el.addEventListener("pause", () => {
     // pausa que no pedimos (la hace el sistema al quedarse sin audio al final)
     if (virtualPlaying) check();
@@ -368,7 +382,30 @@ function handleAudioElEnded() {
     clearInterval(beatTimer);
     beatTimer = null;
   }
+  bridgeSilence(el);
   endedCallback?.();
+}
+
+// Puente de silencio: si el siguiente no estaba cargado, la app tarda un instante en conseguir su link.
+// Con el celu bloqueado, en ese hueco sin audio el sistema congela la página y el tema nuevo recién
+// arranca al desbloquear. Un silencio en loop mantiene el audio "vivo" hasta que la app ponga el siguiente
+// (o lo corta sola si al final no había nada más para sonar).
+let bridgeTimer: ReturnType<typeof setTimeout> | null = null;
+function bridgeSilence(el: HTMLAudioElement | null) {
+  if (!el || typeof document === "undefined" || document.visibilityState === "visible") return;
+  try {
+    el.src = SILENT_WAV;
+    el.loop = true;
+    el.play().catch(() => {});
+  } catch {}
+  if (bridgeTimer) clearTimeout(bridgeTimer);
+  bridgeTimer = setTimeout(() => {
+    bridgeTimer = null;
+    if (el.src === SILENT_WAV && !virtualPlaying) {
+      el.loop = false;
+      el.pause();
+    }
+  }, 30000);
 }
 
 // Seguimiento de progreso para canciones con o sin audio subido
