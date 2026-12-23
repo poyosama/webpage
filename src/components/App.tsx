@@ -104,11 +104,13 @@ import {
 import { InviteFriendsModal, WelcomeInviteModal } from "./InviteFriendsModal";
 import { analyzeAudioFile, downloadTrackAudio } from "@/lib/audioAnalysis";
 import { useCoverCrop } from "./CoverCropper";
+import { GlobalSearch } from "./GlobalSearch";
 import OnboardingScreen from "./OnboardingScreen";
 import NotificationBell from "./NotificationBell";
 import "./board-polish.css";
 import "./ui-refresh.css";
 import "./motion.css";
+import "./album-view.css";
 
 const MacInstallerUpload = dynamic(() => import("./MacInstallerUpload"), { ssr: false });
 const DiscSpinner3D = dynamic(() => import("./DiscSpinner3D"), { ssr: false });
@@ -478,7 +480,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
 
 
   // Vista 3D en Mis Proyectos: Vinilos 3D en arco fijo
-  const [libraryViewMode, setLibraryViewMode] = useState<"manifold" | "disc-row">("disc-row");
+  const [libraryViewMode, setLibraryViewMode] = useState<"list" | "manifold" | "disc-row">("list");
   const [insideCubeOpen, setInsideCubeOpen] = useState<boolean>(false);
 
   // Modales: Editar Track, Editar Proyecto, Editar Perfil y Login/Register con Google
@@ -4182,6 +4184,25 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
           {/* ==================== 1. INICIO ==================== */}
           {tab === "inicio" && (
             <div className="explore-page">
+              {!isGuest && (
+                <GlobalSearch
+                  projects={allAccessibleProjects}
+                  likedTrackIds={likedTrackIds}
+                  artists={[meProfile, ...communityArtists].filter((x) => x && x.id)}
+                  projectTag={(p) =>
+                    meProfile.id && p.artistId === meProfile.id
+                      ? "Tuyo"
+                      : projectInvites[p.id]
+                      ? "Compartido"
+                      : savedProjectIds.includes(p.id)
+                      ? "Guardado"
+                      : "Público"
+                  }
+                  onOpenProject={(p) => navigateToProject(p.id)}
+                  onPlayTrack={(t, p) => playTrack(t, p, false)}
+                  onOpenArtist={openArtistProfile}
+                />
+              )}
               <section className="secondstory-strip-card">
                 <div className="strip-top-meta">
                   <span className="board-meta-left">
@@ -5146,7 +5167,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                     transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
                   >
                     {/* ==================== UI MÓVIL ESTILO [untitled] (IDÉNTICA A IMG_3888.png EN CELULAR) ==================== */}
-                    <div className="untitled-mobile-project-view">
+                    <div className="untitled-mobile-project-view pv-album" style={{ ["--pv-tint" as string]: activeProject.c1 || "#3a3a44" }}>
                       <div className="untitled-mobile-topbar">
                         <button
                           type="button"
@@ -5182,55 +5203,7 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                               </svg>
                             </a>
                           )}
-                          <button
-                            type="button"
-                            className={`untitled-icon-squircle ${shareCopiedId === activeProject.id ? "is-active" : ""}`}
-                            aria-label="Invitar o compartir link del proyecto"
-                            onClick={() => {
-                              setProjectMenuOpen(false);
-                              handleCopyProjectLink(activeProject.id);
-                            }}
-                          >
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                            </svg>
-                          </button>
-
-                          <button
-                            type="button"
-                            className={`untitled-icon-squircle ${projectSearchOpen ? "is-active" : ""}`}
-                            aria-label="Buscar track en el proyecto"
-                            onClick={() => {
-                              sfx.tap();
-                              setProjectMenuOpen(false);
-                              setProjectSearchOpen((s) => !s);
-                              if (projectSearchOpen) setProjectSearchQuery("");
-                            }}
-                          >
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                              <circle cx="11" cy="11" r="7" />
-                              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                            </svg>
-                          </button>
-
-                          <button
-                            type="button"
-                            className={`untitled-icon-squircle ${projectMenuOpen ? "is-active" : ""}`}
-                            aria-label="Más opciones del proyecto"
-                            onClick={() => {
-                              sfx.tap();
-                              setProjectSearchOpen(false);
-                              setProjectMenuOpen((m) => !m);
-                            }}
-                          >
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                              <circle cx="5" cy="12" r="2" />
-                              <circle cx="12" cy="12" r="2" />
-                              <circle cx="19" cy="12" r="2" />
-                            </svg>
-                          </button>
-                        </div>
+                          </div>
                       </div>
 
                       {projectSearchOpen && (
@@ -5457,46 +5430,17 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                         </>
                       )}
 
-                      {/* Portada en rueda de vinilo idéntica a la selección de proyectos */}
-                      <div className="project-view-vinyl-stage">
-                        <div className="vinyl-fan-sleeve-card is-focused">
-                          <div
-                            className={`vinyl-fan-record-disc ${
-                              isPlaying && currentProject.id === activeProject.id ? "spin-slow" : ""
-                            }`}
-                            style={{
-                              borderColor: activeProject.c2 || "rgba(255, 255, 255, 0.2)",
-                            }}
-                          >
-                            <div
-                              className="vinyl-fan-record-label"
-                              style={{
-                                background: activeProject.coverUrl
-                                  ? `url(${activeProject.coverUrl}) center / cover no-repeat`
-                                  : `radial-gradient(circle, ${activeProject.c2 || "#fff"} 0%, ${activeProject.c1 || "#111"} 85%)`,
-                              }}
-                            >
-                              <span className="vinyl-fan-record-hole" />
-                            </div>
-                          </div>
-
-                          <div
-                            className={`vinyl-fan-sleeve-body ${activeProject.coverUrl ? "has-cover-art" : ""}`}
-                            style={{
-                              background: activeProject.coverUrl
-                                ? `url(${activeProject.coverUrl}) center / cover no-repeat`
-                                : `linear-gradient(135deg, ${activeProject.c1 || "#1c1c1e"} 0%, ${activeProject.c2 || "#2c2c2e"} 135%)`,
-                            }}
-                          >
-                            {!activeProject.coverUrl && (
-                              <div className="vinyl-fan-center-crest">
-                                <div className="crest-ring">
-                                  <strong>{activeProject.tracks[0]?.glyph || "01"}</strong>
-                                  <small>{activeProject.type}</small>
-                                </div>
-                              </div>
-                            )}
-                          </div>
+                      {/* Portada cuadrada grande */}
+                      <div className="pv-cover-wrap">
+                        <div
+                          className="pv-cover"
+                          style={{
+                            background: activeProject.coverUrl
+                              ? `url(${activeProject.coverUrl}) center / cover no-repeat`
+                              : `linear-gradient(135deg, ${activeProject.c1 || "#1c1c1e"} 0%, ${activeProject.c2 || "#2c2c2e"} 135%)`,
+                          }}
+                        >
+                          {!activeProject.coverUrl && <strong>{activeProject.tracks[0]?.glyph || "01"}</strong>}
                         </div>
                       </div>
 
@@ -5575,20 +5519,122 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                               )}
                             </div>
                           )}
-                          <p className="untitled-mobile-subtitle">
-                            <span className="artist-link" role="button" onClick={() => navigateToArtist(projectArtistLabel(activeProject))}>
-                              {projectArtistLabel(activeProject)}
-                            </span>{" "}
-                            · {activeProject.tracks.length}{" "}
-                            {activeProject.tracks.length === 1 ? "track" : "tracks"} ·{" "}
-                            {formatProjectTotalDuration(activeProject.tracks)}
-                          </p>
+                          {(() => {
+                            const owner = [meProfile, ...communityArtists].find((a) => a && a.id && a.id === activeProject.artistId);
+                            const label = projectArtistLabel(activeProject);
+                            const made = activeProject.createdAt ? new Date(activeProject.createdAt) : null;
+                            return (
+                              <>
+                                {label && (
+                                  <button type="button" className="pv-artist" onClick={() => navigateToArtist(label)}>
+                                    <span className="pv-artist-avatar" style={owner?.avatarUrl ? { backgroundImage: `url(${owner.avatarUrl})` } : undefined}>
+                                      {!owner?.avatarUrl && label.charAt(0).toUpperCase()}
+                                    </span>
+                                    <b>{label}</b>
+                                  </button>
+                                )}
+                                <p className="untitled-mobile-subtitle">
+                                  {activeProject.type} • {activeProject.tracks.length} {activeProject.tracks.length === 1 ? "track" : "tracks"} • {formatProjectTotalDuration(activeProject.tracks)}
+                                  {made && !isNaN(made.getTime()) ? ` • ${made.toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" })}` : ""}
+                                </p>
+                              </>
+                            );
+                          })()}
                           {activeProject.visualsBy === "2kolorstudio" && (
                             <a className="visuals-credit-badge" href="/estudio/2kolorstudio" onClick={(e) => e.stopPropagation()}>
                               <span aria-hidden>◆</span> Visuales por 2kolorstudio
                             </a>
                           )}
                         </div>
+
+                        </div>
+
+                      <div className="pv-actions">
+                        {canEditActive ? (
+                          <label className="pv-act" aria-label="Agregar tracks" title="Agregar tracks">
+                            {uploadingTrackProjectId === activeProject.id ? (
+                              <span className="pv-act-spin" aria-hidden />
+                            ) : (
+                              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="9.2" /><path d="M12 7.6v8.8M7.6 12h8.8" /></svg>
+                            )}
+                            <input
+                              type="file"
+                              multiple
+                              accept=".wav,.mp3,.m4a,.flac,.aac,.ogg,.aiff,.alac,.opus,audio/wav,audio/x-wav,audio/wave,audio/mpeg,audio/mp3,audio/x-m4a,audio/aac,audio/flac,audio/ogg"
+                              hidden
+                              onChange={(e) => {
+                                if (e.target.files && e.target.files.length > 0) {
+                                  void handleUploadMultipleProjectTracks(activeProject.id, e.target.files);
+                                  e.target.value = "";
+                                }
+                              }}
+                            />
+                          </label>
+                        ) : activeProject.id !== LIKED_PROJECT_ID ? (
+                          <button
+                            type="button"
+                            className={`pv-act ${savedProjectIds.includes(activeProject.id) ? "is-on" : ""}`}
+                            aria-label={savedProjectIds.includes(activeProject.id) ? "Quitar de Biblioteca" : "Guardar en Biblioteca"}
+                            onClick={() => toggleSaveProject(activeProject.id)}
+                          >
+                            {savedProjectIds.includes(activeProject.id) ? (
+                              <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="12" r="10" fill="currentColor" /><path d="M7.6 12.3l3 3 5.8-6.2" fill="none" stroke="var(--pv-check, #000)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                            ) : (
+                              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="9.2" /><path d="M12 7.6v8.8M7.6 12h8.8" /></svg>
+                            )}
+                          </button>
+                        ) : null}
+                        {activeProject.id !== LIKED_PROJECT_ID && (
+                          <button
+                            type="button"
+                            className={`pv-act ${shareCopiedId === activeProject.id ? "is-on" : ""}`}
+                            aria-label="Invitar o compartir link del proyecto"
+                            onClick={() => {
+                              setProjectMenuOpen(false);
+                              handleCopyProjectLink(activeProject.id);
+                            }}
+                          >
+                            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" /><polyline points="16 6 12 2 8 6" /><line x1="12" y1="2" x2="12" y2="15" /></svg>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={`pv-act ${projectSearchOpen ? "is-on" : ""}`}
+                          aria-label="Buscar track en el proyecto"
+                          onClick={() => {
+                            sfx.tap();
+                            setProjectMenuOpen(false);
+                            setProjectSearchOpen((v) => !v);
+                            if (projectSearchOpen) setProjectSearchQuery("");
+                          }}
+                        >
+                          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><line x1="20.5" y1="20.5" x2="16.2" y2="16.2" /></svg>
+                        </button>
+                        <button
+                          type="button"
+                          className={`pv-act ${projectMenuOpen ? "is-on" : ""}`}
+                          aria-label="Más opciones del proyecto"
+                          onClick={() => {
+                            sfx.tap();
+                            setProjectSearchOpen(false);
+                            setProjectMenuOpen((m) => !m);
+                          }}
+                        >
+                          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+                        </button>
+                        <span className="pv-spacer" />
+                        <button
+                          type="button"
+                          className={`pv-act ${shuffle ? "is-on is-accent" : ""}`}
+                          aria-label={shuffle ? "Sacar aleatorio" : "Aleatorio"}
+                          aria-pressed={shuffle}
+                          onClick={() => {
+                            sfx.tap();
+                            setShuffle((v) => !v);
+                          }}
+                        >
+                          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 7h3.5c2 0 3.2 1 4.3 2.7l2.4 4.6c1.100 1.700 2.300 2.700 4.300 2.700H21" /><path d="M3 17h3.5c1.300 0 2.300-.5 3.100-1.300M13.900 8.300c.9-.8 1.900-1.300 3.600-1.300H21" /><polyline points="18.300 4.300 21 7 18.300 9.700" /><polyline points="18.300 14.300 21 17 18.300 19.700" /></svg>
+                        </button>
 
                         <button
                           type="button"
@@ -5620,44 +5666,6 @@ export default function App({ initialInviteCode }: { initialInviteCode?: string 
                           )}
                         </button>
                       </div>
-
-                      {/* Botón ancho + Add tracks (idéntico a IMG_3888.png) */}
-                      {canEditActive ? (
-                        <label className="untitled-mobile-add-btn">
-                          <span>
-                            {uploadingTrackProjectId === activeProject.id
-                              ? "Analizando Key y BPM..."
-                              : "+ Add tracks"}
-                          </span>
-                          <input
-                            type="file"
-                            multiple
-                            accept=".wav,.mp3,.m4a,.flac,.aac,.ogg,.aiff,.alac,.opus,audio/wav,audio/x-wav,audio/wave,audio/mpeg,audio/mp3,audio/x-m4a,audio/aac,audio/flac,audio/ogg"
-                            hidden
-                            onChange={(e) => {
-                              if (e.target.files && e.target.files.length > 0) {
-                                void handleUploadMultipleProjectTracks(
-                                  activeProject.id,
-                                  e.target.files
-                                );
-                                e.target.value = "";
-                              }
-                            }}
-                          />
-                        </label>
-                      ) : (
-                        <button
-                          type="button"
-                          className="untitled-mobile-add-btn"
-                          onClick={() => toggleSaveProject(activeProject.id)}
-                        >
-                          <span>
-                            {savedProjectIds.includes(activeProject.id)
-                              ? "★ Guardado en Biblioteca"
-                              : "+ Guardar en Biblioteca"}
-                          </span>
-                        </button>
-                      )}
 
                       {/* Lista de tracks numerada limpia */}
                       <div className="untitled-mobile-tracklist">

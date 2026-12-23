@@ -10,7 +10,7 @@ import { useProjectDrag, FolderCover, type FolderItem, type DropTarget } from ".
 export default function ManifoldLibrary3D({
   projects: allProjects,
   selectedProjectId: selectedProjectIdProp,
-  viewMode = "manifold",
+  viewMode = "list",
   onChangeViewMode,
   onSelectProject: onSelectProjectProp,
   onDiveIntoProject: onDiveIntoProjectProp,
@@ -33,8 +33,8 @@ export default function ManifoldLibrary3D({
 }: {
   projects: Project[];
   selectedProjectId: string;
-  viewMode?: "manifold" | "disc-row";
-  onChangeViewMode?: (mode: "manifold" | "disc-row") => void;
+  viewMode?: "list" | "manifold" | "disc-row";
+  onChangeViewMode?: (mode: "list" | "manifold" | "disc-row") => void;
   onSelectProject: (p: Project) => void;
   onDiveIntoProject?: (p: Project) => void;
   onOpenCreateProject?: () => void;
@@ -141,12 +141,12 @@ export default function ManifoldLibrary3D({
     : allProjects.filter((p) => !inFolder(p));
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(false);
 
-  const [activeMode, setActiveMode] = useState<"wheel" | "grid">(
-    compact || hideSwitcher ? "grid" : viewMode === "manifold" ? "grid" : "wheel"
-  );
+  const modeOf = (v: "list" | "manifold" | "disc-row"): "list" | "grid" | "wheel" => (v === "manifold" ? "grid" : v === "disc-row" ? "wheel" : "list");
+  const [activeMode, setActiveMode] = useState<"list" | "grid" | "wheel">(compact || hideSwitcher ? "grid" : modeOf(viewMode));
+  const isList = activeMode === "list";
   // La lista de la rueda (con carpetas) depende de la vista
   useEffect(() => {
-    setModeForFolders(activeMode);
+    setModeForFolders(activeMode === "wheel" ? "wheel" : "grid");
     setFocusFolderKey(null);
   }, [activeMode]);
 
@@ -155,7 +155,7 @@ export default function ManifoldLibrary3D({
       setActiveMode("grid");
       return;
     }
-    setActiveMode(viewMode === "manifold" ? "grid" : "wheel");
+    setActiveMode(modeOf(viewMode));
   }, [viewMode, compact, hideSwitcher]);
 
   const activeCanvasClip = activeProject?.videos?.find((v) => Boolean(v.url)) || null;
@@ -454,7 +454,7 @@ export default function ManifoldLibrary3D({
       <div
         className={`manifold-3d-canvas-stage ${
           activeMode === "wheel" ? "vinyl-arc-stage" : "catalog-grid-stage"
-        }`}
+        } ${isList ? "catalog-list-stage" : ""}`}
       >
         {/* Rueda adentro de una carpeta: volver */}
         {activeMode === "wheel" && foldersOn && openFolder && (
@@ -467,20 +467,20 @@ export default function ManifoldLibrary3D({
           <div className="library-top-left-switcher" role="group" aria-label="Cambiar modo de vista">
             <button
               type="button"
-              className={`library-mode-btn ${activeMode === "wheel" ? "active" : ""}`}
+              className={`library-mode-btn ${activeMode === "list" ? "active" : ""}`}
               onClick={(e) => {
                 e.stopPropagation();
                 sfx.tap();
-                setActiveMode("wheel");
-                onChangeViewMode?.("disc-row");
+                setActiveMode("list");
+                onChangeViewMode?.("list");
               }}
-              title="Rueda de vinilos"
-              aria-label="Rueda de vinilos"
+              title="Lista"
+              aria-label="Lista"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" />
-                <circle cx="12" cy="12" r="2.6" />
-                <path d="M12 6.2a5.8 5.8 0 0 1 5.8 5.8" opacity="0.55" />
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3.2" y="4" width="4.2" height="16" rx="1" />
+                <rect x="9.6" y="4" width="4.2" height="16" rx="1" />
+                <rect x="16.6" y="5.6" width="4.2" height="14.4" rx="1" transform="rotate(-13 18.7 20)" />
               </svg>
             </button>
             <button
@@ -500,6 +500,24 @@ export default function ManifoldLibrary3D({
                 <rect x="13.5" y="3.5" width="7" height="7" rx="1.6" />
                 <rect x="3.5" y="13.5" width="7" height="7" rx="1.6" />
                 <rect x="13.5" y="13.5" width="7" height="7" rx="1.6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={`library-mode-btn ${activeMode === "wheel" ? "active" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                sfx.tap();
+                setActiveMode("wheel");
+                onChangeViewMode?.("disc-row");
+              }}
+              title="Rueda de vinilos"
+              aria-label="Rueda de vinilos"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+                <rect x="2.8" y="5" width="12.4" height="14" rx="2" />
+                <path d="M15.2 6.2a5.9 5.9 0 0 1 0 11.6" />
+                <path d="M15.2 10.300a1.800 1.800 0 0 1 0 3.400" opacity="0.6" />
               </svg>
             </button>
             {onOpenSaved && (
@@ -523,7 +541,7 @@ export default function ManifoldLibrary3D({
           </div>
         )}
 
-        {activeMode === "grid" ? (
+        {activeMode !== "wheel" ? (
           <div className="untitled-catalog-viewport">
             {projects.length === 0 ? (
               <div
@@ -559,7 +577,7 @@ export default function ManifoldLibrary3D({
                 )}
               </div>
             ) : (
-              <div className={`untitled-catalog-grid ${drag ? "is-dragging" : ""}`}>
+              <div className={`untitled-catalog-grid ${isList ? "is-list" : ""} ${drag ? "is-dragging" : ""}`}>
                 {/* Adentro de una carpeta: volver, nombre editable, desagrupar y zona para sacar */}
                 {foldersOn && openFolder && (
                   <div className="lib-folder-head">
@@ -627,7 +645,7 @@ export default function ManifoldLibrary3D({
                         <div className="untitled-catalog-info">
                           <h4 className="untitled-catalog-title">{f.title}</h4>
                           <span className="untitled-catalog-meta">
-                            CARPETA · {inside.length} {inside.length === 1 ? "proyecto" : "proyectos"}
+                            {isList ? "Carpeta •" : "CARPETA ·"} {inside.length} {inside.length === 1 ? "proyecto" : "proyectos"}
                           </span>
                         </div>
                       </div>
@@ -707,8 +725,17 @@ export default function ManifoldLibrary3D({
                       <div className="untitled-catalog-info">
                         <h4 className="untitled-catalog-title">{p.title}</h4>
                         <span className="untitled-catalog-meta">
-                          {projectArtistLabel(p) || "poyo"} · {p.type.toUpperCase()} · {p.tracks.length}{" "}
-                          {p.tracks.length === 1 ? "track" : "tracks"}
+                          {isList ? (
+                            <>
+                              {p.id.startsWith("__") && <i className="lib-list-pin" aria-hidden />}
+                              {p.id.startsWith("__") ? "Playlist" : p.type} • {projectArtistLabel(p) || "poyo"}
+                            </>
+                          ) : (
+                            <>
+                              {projectArtistLabel(p) || "poyo"} · {p.type.toUpperCase()} · {p.tracks.length}{" "}
+                              {p.tracks.length === 1 ? "track" : "tracks"}
+                            </>
+                          )}
                         </span>
                       </div>
                     </div>
